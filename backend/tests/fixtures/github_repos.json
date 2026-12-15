@@ -1,0 +1,10 @@
+[
+  {"name": "alpha", "fork": false, "stargazers_count": 10, "pushed_at": "2026-01-01T00:00:00Z", "language": "Python", "description": "A", "html_url": "https://github.com/ada/alpha"},
+  {"name": "beta", "fork": false, "stargazers_count": 50, "pushed_at": "2025-06-01T00:00:00Z", "language": "TypeScript", "description": "B", "html_url": "https://github.com/ada/beta"},
+  {"name": "gamma", "fork": false, "stargazers_count": 10, "pushed_at": "2026-05-01T00:00:00Z", "language": "Python", "description": null, "html_url": "https://github.com/ada/gamma"},
+  {"name": "delta", "fork": false, "stargazers_count": 0, "pushed_at": "2026-11-01T00:00:00Z", "language": null, "description": null, "html_url": "https://github.com/ada/delta"},
+  {"name": "eps", "fork": false, "stargazers_count": 3, "pushed_at": "2024-01-01T00:00:00Z", "language": "Go", "description": null, "html_url": "https://github.com/ada/eps"},
+  {"name": "zeta", "fork": false, "stargazers_count": 3, "pushed_at": "2025-01-01T00:00:00Z", "language": "TypeScript", "description": null, "html_url": "https://github.com/ada/zeta"},
+  {"name": "forked1", "fork": true, "stargazers_count": 999, "pushed_at": "2026-12-01T00:00:00Z", "language": "Rust", "description": null, "html_url": "https://github.com/ada/forked1"},
+  {"name": "forked2", "fork": true, "stargazers_count": 500, "pushed_at": "2026-12-02T00:00:00Z", "language": "C", "description": null, "html_url": "https://github.com/ada/forked2"}
+]

@@ -1,0 +1,24 @@
+[project]
+name = "profile-scout-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "agent-reach",
+    "beautifulsoup4>=4.15.0",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "openai>=3.69.1",
+    "pydantic-settings>=2.16.4",
+    "pypdf>=7.4.0",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[tool.uv.sources]
+agent-reach = { url = "https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.2/agent_reach-1.6.2-py3-none-any.whl" }
+
+[dependency-groups]
+dev = [
+    "fpdf2>=2.9.0",
+    "pytest>=9.2.0",
+]
