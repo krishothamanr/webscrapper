@@ -16,6 +16,7 @@ export type Candidate = {
   linkedin_url?: string | null
   github_url?: string | null
   portfolio_url?: string | null
+  linkedin_github?: string | null
   why: string
   pinned: boolean
 }
@@ -46,6 +47,9 @@ export type GitHubStats = {
   followers: number
   total_stars: number
   top_languages: string[]
+  confirmed_by: 'you-provided' | 'self-linked' | 'search-match'
+  source_url: string
+  also: string[]
 }
 
 export type Project = {

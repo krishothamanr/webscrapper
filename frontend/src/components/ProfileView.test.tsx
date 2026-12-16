@@ -56,4 +56,34 @@ describe('ProfileView', () => {
     expect(screen.getByText('LinkedIn PDF')).toBeTruthy()
     expect(screen.getByText('Headline only. Upload the LinkedIn PDF for full history.')).toBeTruthy()
   })
+
+  test('GitHub comes before links and says how it was found', () => {
+    const profile: Profile = {
+      ...minimal,
+      linkedin_url: 'https://linkedin.com/in/ada',
+      github_url: 'https://github.com/ada',
+      github: {
+        username: 'ada', url: 'https://github.com/ada', public_repos: 9, followers: 2, total_stars: 4, top_languages: ['Go'],
+        confirmed_by: 'self-linked', source_url: 'https://ada.dev', also: ['https://github.com/ada-old'],
+      },
+    }
+    render(<ProfileView profile={profile} onNewSearch={() => {}} />)
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    expect(headings.indexOf('GitHub')).toBeLessThan(headings.indexOf('Links'))
+    expect(screen.getByText('Linked by them')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /ada\.dev/ }).getAttribute('href')).toBe('https://ada.dev')
+    expect(screen.getByRole('link', { name: /ada-old/ }).getAttribute('href')).toBe('https://github.com/ada-old')
+  })
+
+  test('GitHub found by search is labelled as a search match', () => {
+    const profile: Profile = {
+      ...minimal,
+      github: {
+        username: 'ada', url: 'https://github.com/ada', public_repos: 1, followers: 0, total_stars: 0, top_languages: [],
+        confirmed_by: 'search-match', source_url: 'https://github.com/ada', also: [],
+      },
+    }
+    render(<ProfileView profile={profile} onNewSearch={() => {}} />)
+    expect(screen.getByText('Search match')).toBeTruthy()
+  })
 })

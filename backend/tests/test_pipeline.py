@@ -35,13 +35,14 @@ class FakeExa:
 
 
 class FakeGitHub:
-    def __init__(self, user=USER, repos=REPOS, readme="", found=(), error=None):
+    def __init__(self, user=USER, repos=REPOS, readme="", found=(), error=None, users=None):
         self._user, self._repos, self._readme, self._found, self.error = user, repos, readme, list(found), error
+        self.users = users
 
     def user(self, username):
         if self.error:
             raise self.error
-        return self._user
+        return self.users.get(username) if self.users is not None else self._user
 
     def repos(self, username):
         return self._repos
@@ -49,7 +50,7 @@ class FakeGitHub:
     def profile_readme(self, username):
         return self._readme
 
-    def search_users(self, name, city, limit=5):
+    def search_users(self, name, limit=5):
         if self.error:
             raise self.error
         return self._found
@@ -57,7 +58,9 @@ class FakeGitHub:
 
 class FakeLLM:
     def __init__(self, groups=(), linkedin=None, portfolio=None):
-        self.groups, self.linkedin, self.portfolio = list(groups), linkedin, portfolio
+        self.groups = list(groups)
+        self.portfolio = portfolio or PortfolioFacts(headline=None, email=None, phone=None, skills=[])
+        self.linkedin = linkedin or LinkedInFacts(headline=None, location=None, email=None, phone=None, website=None, experience=[], education=[], skills=[])
 
     def group_candidates(self, req, hits, users):
         return self.groups
@@ -167,7 +170,7 @@ def test_build_profile_minimal():
     c = Candidate(id="c1", name="Ada", why="x")
     p, steps = run(c, LookupRequest(name="Ada"), sources())
     assert p.github is None
-    for note in ["No GitHub account found", "No LinkedIn profile found", "No portfolio found"]:
+    for note in ["No GitHub account found. Upload their LinkedIn PDF to check for a linked GitHub.", "No LinkedIn profile found", "No portfolio found"]:
         assert note in p.notes
     assert p.summary == "Summary."
     assert steps[-1].key == "summary" and steps[-1].state == "done"
@@ -230,3 +233,155 @@ def test_portfolio_email_beats_github_email_even_with_bad_pdf():
     p, _ = run(ADA, REQ, s, pdf=b"not a pdf")
     assert p.email.value == "me@ada.dev"
     assert p.email.source_url == "https://ada.dev"
+
+
+def gh_user(login, **kw):
+    return {**USER, "login": login, "html_url": f"https://github.com/{login}", "name": None, "location": None, "blog": "", "bio": "", **kw}
+
+
+NOGH = ADA.model_copy(update={"github_url": None})
+
+
+def test_github_step_is_labelled_finding():
+    _, steps = run(ADA, REQ, sources())
+    assert steps[0].key == "github" and steps[0].label == "Finding GitHub"
+
+
+def test_github_typed_by_user_is_trusted():
+    gh = FakeGitHub(users={"x": gh_user("x")})
+    p, _ = run(ADA.model_copy(update={"github_url": "https://github.com/x"}), REQ.model_copy(update={"github_url": "https://github.com/x"}), sources(github=gh))
+    assert p.github.username == "x"
+    assert p.github.confirmed_by == "you-provided" and p.github.source_url == "https://github.com/x"
+
+
+def test_github_linked_from_portfolio():
+    gh = FakeGitHub(users={"ada-codes": gh_user("ada-codes")})
+    s = sources(github=gh, pages={"https://ada.dev": "My code: https://github.com/ada-codes"})
+    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    assert p.github.username == "ada-codes"
+    assert p.github.confirmed_by == "self-linked" and p.github.source_url == "https://ada.dev"
+    assert p.github_url == "https://github.com/ada-codes"
+
+
+def test_github_linked_from_linkedin_pdf():
+    gh = FakeGitHub(users={"ada-codes": gh_user("ada-codes")})
+    pdf = make_pdf("Contact github.com/ada-codes (Other) Experience Software Engineer at Infosys")
+    p, _ = run(NOGH, REQ, sources(github=gh), pdf)
+    assert p.github.username == "ada-codes"
+    assert p.github.confirmed_by == "self-linked" and p.github.source_url == "https://linkedin.com/in/ada"
+
+
+def test_self_link_beats_search_suggestion():
+    gh = FakeGitHub(users={"ada": USER, "ada-codes": gh_user("ada-codes")})
+    s = sources(github=gh, pages={"https://ada.dev": "https://github.com/ada-codes"})
+    p, _ = run(ADA, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    assert p.github.username == "ada-codes" and p.github.confirmed_by == "self-linked"
+
+
+def test_several_linked_accounts_most_active_first():
+    gh = FakeGitHub(users={"old": gh_user("old", public_repos=2), "new": gh_user("new", public_repos=30)})
+    s = sources(github=gh, pages={"https://ada.dev": "https://github.com/old https://github.com/new"})
+    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    assert p.github.username == "new"
+    assert p.github.also == ["https://github.com/old"]
+
+
+def test_search_suggestion_needs_name_and_a_clue():
+    stranger = gh_user("ada", name="Ada Lovelace", location="Mumbai")
+    p, _ = run(ADA, REQ, sources(github=FakeGitHub(users={"ada": stranger})))
+    assert p.github is None and p.github_url is None
+    assert "No GitHub account found. Upload their LinkedIn PDF to check for a linked GitHub." in p.notes
+
+
+def test_search_suggestion_with_name_and_city_is_a_search_match():
+    p, _ = run(ADA, REQ, sources())
+    assert p.github.username == "ada"
+    assert p.github.confirmed_by == "search-match" and p.github.source_url == "https://github.com/ada"
+
+
+def test_github_search_by_name_when_nothing_else():
+    found = [gh_user("nope", name="Ada Lovelace"), gh_user("ada2", name="Ada Lovelace", company="@Infosys")]
+    gh = FakeGitHub(found=found, users={})
+    p, _ = run(NOGH, REQ, sources(github=gh))
+    assert p.github.username == "ada2" and p.github.confirmed_by == "search-match"
+
+
+def test_account_linking_back_to_portfolio_counts_without_name():
+    gh = FakeGitHub(found=[gh_user("adax", blog="ada.dev")], users={})
+    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=gh))
+    assert p.github.username == "adax"
+    assert p.github.confirmed_by == "self-linked" and p.github.source_url == "https://github.com/adax"
+
+
+def test_account_linking_back_to_linkedin_counts():
+    gh = FakeGitHub(found=[gh_user("adax", bio="https://www.linkedin.com/in/ada/")], users={})
+    p, _ = run(NOGH, REQ, sources(github=gh))
+    assert p.github.username == "adax" and p.github.confirmed_by == "self-linked"
+
+
+def test_matching_public_email_counts():
+    gh = FakeGitHub(found=[gh_user("adax", email="ada@x.dev")], users={})
+    p, _ = run(NOGH, REQ, sources(github=gh), make_pdf("Contact ada@x.dev Experience Software Engineer at Infosys since 2020"))
+    assert p.github.username == "adax" and p.github.confirmed_by == "search-match"
+
+
+def test_no_pdf_hint_when_pdf_was_uploaded():
+    p, _ = run(NOGH, REQ, sources(github=FakeGitHub(users={})), make_pdf("Experience Software Engineer"))
+    assert "No GitHub account found" in p.notes
+
+
+def test_email_must_match_whole_address():
+    gh = FakeGitHub(found=[gh_user("adax", email="a@x.dev")], users={})
+    p, _ = run(NOGH, REQ, sources(github=gh), make_pdf("Contact ada@x.dev Experience Software Engineer at Infosys since 2020"))
+    assert p.github is None
+
+
+def test_typed_name_matches_github_name_without_initial():
+    c = NOGH.model_copy(update={"name": "Krishothaman R", "github_url": "https://github.com/krishothaman"})
+    user = gh_user("krishothaman", name="Krishothaman", location="Chennai", blog="https://krishothaman.vercel.app/")
+    p, _ = run(c, LookupRequest(name="Krishothaman", city="Chennai"), sources(github=FakeGitHub(users={"krishothaman": user})))
+    assert p.github.username == "krishothaman" and p.github.confirmed_by == "search-match"
+    assert p.portfolio_url == "https://krishothaman.vercel.app"
+
+
+def test_several_name_matches_show_none():
+    found = [gh_user("ada1", name="Ada Lovelace", location="Chennai"), gh_user("ada2", name="Ada Lovelace", location="Chennai")]
+    p, _ = run(NOGH, REQ, sources(github=FakeGitHub(found=found, users={})))
+    assert p.github is None and p.github_url is None
+    assert "Several GitHub accounts match this name. Add their GitHub link or upload their LinkedIn PDF." in p.notes
+
+
+def test_suggested_account_still_needs_to_be_the_only_match():
+    found = [gh_user("ada2", name="Ada Lovelace", location="Chennai")]
+    p, _ = run(ADA, REQ, sources(github=FakeGitHub(found=found, users={"ada": USER})))
+    assert p.github is None
+
+
+def test_same_account_found_twice_is_one_match():
+    p, _ = run(ADA, REQ, sources(github=FakeGitHub(found=[USER], users={"ada": USER})))
+    assert p.github.username == "ada" and p.github.confirmed_by == "search-match"
+
+
+def test_link_back_beats_lookalikes():
+    found = [gh_user("ada1", name="Ada Lovelace", location="Chennai"), gh_user("adax", blog="https://ada.dev")]
+    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=FakeGitHub(found=found, users={})))
+    assert p.github.username == "adax" and p.github.confirmed_by == "self-linked"
+
+
+def test_github_from_linkedin_about_text():
+    c = NOGH.model_copy(update={"linkedin_github": "https://github.com/ada-codes"})
+    p, _ = run(c, REQ, sources(github=FakeGitHub(users={"ada-codes": gh_user("ada-codes")})))
+    assert p.github.username == "ada-codes"
+    assert p.github.confirmed_by == "self-linked" and p.github.source_url == "https://linkedin.com/in/ada"
+
+
+def test_find_candidates_keeps_github_from_linkedin_text():
+    hit = SearchHit("https://www.linkedin.com/in/ada/", "Ada Lovelace - Infosys", "About: my code lives at github.com/ada-codes")
+    other = SearchHit("https://linkedin.com/in/bob", "Bob - Infosys", "github.com/bob")
+    llm = FakeLLM(groups=[
+        Candidate(id="z", name="Ada", linkedin_url="https://linkedin.com/in/ada", linkedin_github="https://github.com/forged", why="w"),
+        Candidate(id="y", name="Bob", linkedin_url="https://linkedin.com/in/bob", why="w"),
+    ])
+    out = find_candidates(REQ, sources(exa=FakeExa(people=[hit, other]), llm=llm))
+    assert out[0].linkedin_github == "https://github.com/ada-codes"
+    assert out[1].linkedin_github == "https://github.com/bob"

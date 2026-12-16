@@ -51,4 +51,10 @@ describe('CandidateList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'None of these, refine' }))
     expect(onRefine).toHaveBeenCalledOnce()
   })
+
+  test('GitHub is the first link shown on a card', () => {
+    render(<CandidateList candidates={[{ ...ada, github_url: 'https://github.com/ada' }]} onPick={() => {}} onRefine={() => {}} />)
+    const card = screen.getByRole('button', { name: /lovelace/i })
+    expect(card.textContent).toMatch(/GitHub.*LinkedIn/)
+  })
 })

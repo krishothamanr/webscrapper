@@ -1,4 +1,5 @@
 from app.links import (
+    github_logins,
     PersonClues,
     harvest_links,
     normalize_url,
@@ -25,6 +26,11 @@ def test_platform_of():
 def test_harvest_links():
     text = "see [LC](https://leetcode.com/u/ada) and https://kaggle.com/ada. and again https://leetcode.com/u/ada/"
     assert harvest_links(text) == ["https://leetcode.com/u/ada", "https://kaggle.com/ada"]
+
+
+def test_github_logins_with_or_without_scheme():
+    text = "github.com/ada-codes (Other) https://www.GitHub.com/Old/repo github.com/sponsors/x github.com/ada-codes/"
+    assert github_logins(text) == ["ada-codes", "Old"]
 
 
 def test_search_hit_matches_name_and_clue():

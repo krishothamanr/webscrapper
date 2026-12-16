@@ -11,7 +11,7 @@ const fold = (s: string) =>
 const haystack = (c: Candidate) => fold([c.name, c.headline, c.location].filter(Boolean).join(' '))
 
 const linksOf = (c: Candidate) =>
-  [c.linkedin_url && 'LinkedIn', c.github_url && 'GitHub', c.portfolio_url && 'Portfolio'].filter(Boolean) as string[]
+  [c.github_url && 'GitHub', c.linkedin_url && 'LinkedIn', c.portfolio_url && 'Portfolio'].filter(Boolean) as string[]
 
 type Props = {
   candidates: Candidate[]

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { OtherLink, Profile, Sourced } from '../types'
+import type { Profile, Sourced } from '../types'
 import { ArrowUpRight } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
@@ -45,7 +45,15 @@ function groupBySource(items: Sourced[]) {
   return [...groups]
 }
 
-const confirmed = (l: OtherLink) => (l.confirmed_by === 'self-linked' ? 'Linked by them' : 'Search match')
+const PROOF: Record<string, string> = { 'you-provided': 'You gave this', 'self-linked': 'Linked by them', 'search-match': 'Search match' }
+
+function Proof({ by }: { by: string }) {
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-xs ${by === 'search-match' ? 'bg-skip/10 text-skip' : 'bg-done/10 text-done'}`}>
+      {PROOF[by] ?? by}
+    </span>
+  )
+}
 
 type Props = { profile: Profile; onNewSearch: () => void; actions?: ReactNode }
 
@@ -153,21 +161,13 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
         </div>
 
         <div className="flex flex-col gap-4">
-          {links.length > 0 && (
-            <Section title="Links">
-              <ul className="flex flex-col gap-2.5">
-                {links.map((l) => (
-                  <li key={l.label} className="flex items-baseline justify-between gap-3">
-                    <OutLink href={l.url}>{l.label}</OutLink>
-                    <span className="truncate font-mono text-xs text-muted">{hostOf(l.url)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
           {p.github && (
             <Section title="GitHub">
-              <p className="font-mono text-sm text-ink">
+              <span className="flex items-baseline justify-between gap-3">
+                <OutLink href={p.github.url}>{p.github.username}</OutLink>
+                <Proof by={p.github.confirmed_by} />
+              </span>
+              <p className="mt-2 font-mono text-sm text-ink">
                 {p.github.public_repos} repos · {p.github.followers} followers · {p.github.total_stars} stars
               </p>
               {p.github.top_languages.length > 0 && (
@@ -179,9 +179,31 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
                   ))}
                 </ul>
               )}
+              {p.github.also.length > 0 && (
+                <div className="mt-3 grid gap-1">
+                  <span className="text-xs text-muted">Also linked</span>
+                  {p.github.also.map((u) => (
+                    <OutLink key={u} href={u}>
+                      {u.replace(/^https:\/\/github\.com\//, '')}
+                    </OutLink>
+                  ))}
+                </div>
+              )}
               <div className="mt-3">
-                <SourceLink url={p.github.url} />
+                <SourceLink url={p.github.source_url || p.github.url} />
               </div>
+            </Section>
+          )}
+          {links.length > 0 && (
+            <Section title="Links">
+              <ul className="flex flex-col gap-2.5">
+                {links.map((l) => (
+                  <li key={l.label} className="flex items-baseline justify-between gap-3">
+                    <OutLink href={l.url}>{l.label}</OutLink>
+                    <span className="truncate font-mono text-xs text-muted">{hostOf(l.url)}</span>
+                  </li>
+                ))}
+              </ul>
             </Section>
           )}
           {p.skills.length > 0 && (
@@ -209,11 +231,7 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
                   <li key={l.url} className="grid gap-1">
                     <span className="flex items-baseline justify-between gap-3">
                       <OutLink href={l.url}>{PLATFORM[l.platform] ?? l.platform}</OutLink>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs ${l.confirmed_by === 'self-linked' ? 'bg-done/10 text-done' : 'bg-skip/10 text-skip'}`}
-                      >
-                        {confirmed(l)}
-                      </span>
+                      <Proof by={l.confirmed_by} />
                     </span>
                     <SourceLink url={l.source_url} />
                   </li>

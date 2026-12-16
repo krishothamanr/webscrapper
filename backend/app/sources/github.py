@@ -44,9 +44,8 @@ class GitHubClient:
         r = self._get(f"/repos/{username}/{username}/readme", headers={"Accept": "application/vnd.github.raw+json"})
         return None if r.status_code == 404 else r.text
 
-    def search_users(self, name: str, city: str | None, limit: int = 5) -> list[dict]:
-        q = f"{name} in:name" + (f' location:"{city}"' if city else "")
-        items = self._json("/search/users", q=q, per_page=limit)["items"]
+    def search_users(self, name: str, limit: int = 5) -> list[dict]:
+        items = self._json("/search/users", q=name, per_page=limit)["items"]
         return [u for u in (self.user(i["login"]) for i in items[:limit]) if u]
 
 

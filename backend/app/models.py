@@ -24,6 +24,7 @@ class Candidate(BaseModel):
     linkedin_url: OptText = None
     github_url: OptText = None
     portfolio_url: OptText = None
+    linkedin_github: OptText = None
     why: Text
     pinned: bool = False
 
@@ -61,6 +62,9 @@ class GitHubStats(BaseModel):
     followers: int
     total_stars: int
     top_languages: list[str]
+    confirmed_by: Literal["you-provided", "self-linked", "search-match"] = "search-match"
+    source_url: str = ""
+    also: list[str] = []
 
 
 class Project(BaseModel):
@@ -102,7 +106,7 @@ class Profile(BaseModel):
 StepKey = Literal["github", "linkedin", "portfolio", "links", "summary"]
 
 STEP_LABELS: dict[StepKey, str] = {
-    "github": "Reading GitHub",
+    "github": "Finding GitHub",
     "linkedin": "Reading LinkedIn",
     "portfolio": "Reading portfolio",
     "links": "Finding coding profiles",

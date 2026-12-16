@@ -69,9 +69,9 @@ def test_search_users_fetches_each_user():
             return httpx.Response(200, json={"items": [{"login": "ada"}]})
         return httpx.Response(200, json=USER)
 
-    users = client(handler).search_users("Ada Lovelace", "New Delhi")
+    users = client(handler).search_users("Ada Lovelace")
     assert [u["login"] for u in users] == ["ada"]
-    assert seen[0].url.params["q"] == 'Ada Lovelace in:name location:"New Delhi"'
+    assert seen[0].url.params["q"] == "Ada Lovelace"
 
 
 def test_rate_limit_raises():

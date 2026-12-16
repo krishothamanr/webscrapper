@@ -20,6 +20,7 @@
 - Professional info only. The only extra link sites are: `leetcode.com` LeetCode, `hackerrank.com` HackerRank, `codeforces.com` Codeforces, `codechef.com` CodeChef, `kaggle.com` Kaggle, `stackoverflow.com` Stack Overflow. No social, design, writing or video sites, even if the person links them.
 - No invented facts: every profile item carries the URL (or `uploaded LinkedIn PDF`) it came from. Any URL in LLM output that was not in the LLM's input is dropped. Email and phone are kept only if the exact string appears in the person's own LinkedIn PDF, portfolio page or GitHub profile, and are never searched for elsewhere.
 - Extra links count only when confirmed: either linked from the person's own GitHub / portfolio / LinkedIn PDF (`self-linked`), or a search hit whose page shows the person's name plus at least one clue (company or college, city, GitHub username, portfolio host) (`search-match`). No same-username guessing.
+- GitHub comes first (amended 2026-12-16). Order of proof: a link you typed (`you-provided`); a `github.com/<login>` link on the person's portfolio or LinkedIn PDF, with or without `https://` (`self-linked`; several → most public repos is main, the rest go in `also`); an account whose website or bio links to their portfolio or LinkedIn (`self-linked`); a `github.com/<login>` in the Exa text of their LinkedIn result (About section; kept on the candidate as `linkedin_github`) also counts as `self-linked`; an account whose public email appears on their own pages, or whose GitHub name matches the typed or LinkedIn name plus company or city (`search-match`). If two or more accounts pass only the name check, none is shown: "Several GitHub accounts match this name. Add their GitHub link or upload their LinkedIn PDF." The search-suggested account and GitHub name search (no city filter) are only candidates for these checks; the LLM never confirms a GitHub. Nothing passes → none shown, with "Upload their LinkedIn PDF to check for a linked GitHub." when no PDF was given. `GITHUB_TOKEN` is required in deploy.
 - Candidate list: at most 10 (raised from 5 on 2026-12-16 for the filterable list). Top projects: at most 6, own repos only (no forks), sorted by stars descending, then last push descending.
 - Exa calls per lookup: 1 at the candidate stage (`people`), 1 at the profile stage (coding-site domains). Nothing else spends Exa credits.
 - Nothing is stored: no database, no files written. An uploaded PDF lives in memory for its job only. Finished jobs are dropped 30 minutes after they finish.
@@ -53,7 +54,7 @@ Budget: 4–5 days for the first version.
 1. **Access code** screen (once per browser session), then the **form**: Name (required), Company or college, City, Role or keywords, GitHub link, LinkedIn link, Portfolio link, LinkedIn PDF upload (all optional).
 2. When the page opens, it pings `/api/health` and shows "Starting server…" until the backend answers (Render's free plan sleeps after 15 idle minutes and takes about a minute to wake).
 3. **Candidates:** up to 10 cards in a scrollable list with a filter box (name, headline, location, links found, one line on why it matches), plus a "None of these, refine" button that returns to the filled-in form. If the user gave a GitHub or LinkedIn link, the list is skipped.
-4. **Building:** live steps (Reading GitHub → Reading LinkedIn → Reading portfolio → Finding coding profiles → Writing summary), polled every 2 s.
+4. **Building:** live steps (Finding GitHub → Reading LinkedIn → Reading portfolio → Finding coding profiles → Writing summary), polled every 2 s.
 5. **Profile page:** header (name, headline, location, plus email and phone only if published on the person's own sources), summary, links, experience, education, skills, GitHub stats, top projects, coding-site links, sources, notes. Each item links its source. Empty sections are hidden. A **Download PDF** button produces a resume-style 1–2 page PDF with the sources at the end.
 
 ### LinkedIn
@@ -179,7 +180,7 @@ Suggested pacing: Day 1 → Tasks 0–5, Day 2 → 6–9, Day 3 → 10–12, Day
   - `Profile(name: str, headline: Sourced|None, location: Sourced|None, email: Sourced|None, phone: Sourced|None, summary: str|None, linkedin_url: str|None, github_url: str|None, portfolio_url: str|None, experience: list[Experience], education: list[Education], skills: list[Sourced], github: GitHubStats|None, projects: list[Project], other_links: list[OtherLink], sources: list[str], notes: list[str])`. Every list defaults to `[]` and every optional field to `None`.
   - `StepKey = Literal["github", "linkedin", "portfolio", "links", "summary"]`; `Step(key: StepKey, label: str, state: Literal["pending", "running", "done", "skipped"], note: str|None = None)`
   - `Job(id: str, status: Literal["running", "done", "error"], steps: list[Step], profile: Profile|None = None, error: str|None = None)`
-  - `STEP_LABELS: dict[StepKey, str] = {"github": "Reading GitHub", "linkedin": "Reading LinkedIn", "portfolio": "Reading portfolio", "links": "Finding coding profiles", "summary": "Writing summary"}`
+  - `STEP_LABELS: dict[StepKey, str] = {"github": "Finding GitHub", "linkedin": "Reading LinkedIn", "portfolio": "Reading portfolio", "links": "Finding coding profiles", "summary": "Writing summary"}`
 
 - [ ] **Step 1: Write failing tests:** `test_name_required_and_stripped` (`"  Ada  "` → `"Ada"`; `""` → ValidationError); `test_blank_optionals_become_none` (`company=""` → `None`); `test_profile_defaults_empty` (`Profile(name="A")` has `projects == []` and `email is None`).
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
@@ -232,7 +233,7 @@ Suggested pacing: Day 1 → Tasks 0–5, Day 2 → 6–9, Day 3 → 10–12, Day
     - `user(username) -> dict | None` (`GET /users/{u}`; 404 → None)
     - `repos(username) -> list[dict]` (`GET /users/{u}/repos?per_page=100&type=owner&sort=pushed`)
     - `profile_readme(username) -> str | None` (`GET /repos/{u}/{u}/readme` with `Accept: application/vnd.github.raw+json`; 404 → None)
-    - `search_users(name, city, limit=5) -> list[dict]` (`GET /search/users?q=<name> in:name[ location:<city>]`, then `user()` for each login)
+    - `search_users(name, limit=5) -> list[dict]` (`GET /search/users?q=<name>`, then `user()` for each login)
     - Base URL `https://api.github.com`; `Authorization: Bearer <token>` when a token is set. 403/429 with `x-ratelimit-remaining: 0` → `SourceLimitError("GitHub")`; other 5xx → `SourceUnavailable("GitHub", ...)`.
   - `summarize(user: dict, repos: list[dict]) -> tuple[GitHubStats, list[Project]]`
 
@@ -330,7 +331,7 @@ Suggested pacing: Day 1 → Tasks 0–5, Day 2 → 6–9, Day 3 → 10–12, Day
   - `build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes|None, s: Sources, on_step: Callable[[Step], None]) -> Profile`
 
 Behavior the tests pin:
-- `find_candidates`: if `req.github_url` or `req.linkedin_url` is set → exactly one `Candidate(id="c1", pinned=True, why="Link you provided", ...)` built from the request, with no Exa or LLM call. Otherwise: `s.exa.people(" ".join(non-empty name, role, company, city))` and `s.github.search_users(name, city)`. If both are empty → `[]` with no LLM call. Else `s.llm.group_candidates` → `keep_known_urls` over every URL present in the hits and GitHub users.
+- `find_candidates`: if `req.github_url` or `req.linkedin_url` is set → exactly one `Candidate(id="c1", pinned=True, why="Link you provided", ...)` built from the request, with no Exa or LLM call. Otherwise: `s.exa.people(" ".join(non-empty name, role, company, city))` and `s.github.search_users(name)`. If both are empty → `[]` with no LLM call. Else `s.llm.group_candidates` → `keep_known_urls` over every URL present in the hits and GitHub users.
 - `build_profile` runs the steps in order: github, linkedin, portfolio, links, summary. It calls `on_step` with `running` and then `done` or `skipped` (+ note) for each.
   - **github:** username via `username_from_url(c.github_url)`; none → skipped "No GitHub account found". Otherwise `user`, `repos`, `profile_readme` → `summarize`. Harvest links from bio, blog and README.
   - **linkedin:** if there's a PDF and `pdf_text` returns text → `extract_linkedin`; facts get source `c.linkedin_url or "uploaded LinkedIn PDF"`. If the PDF is unreadable → skipped "Couldn't read text from the uploaded PDF". If there's no PDF → done with headline `c.headline` (source `c.linkedin_url`) and the note "Headline only. Upload the LinkedIn PDF for full history."

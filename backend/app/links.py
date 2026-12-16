@@ -13,6 +13,8 @@ ALLOWED_PLATFORMS: dict[str, str] = {
 }
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
+GITHUB_RE = re.compile(r"(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?![\w-])", re.I)
+GITHUB_RESERVED = {"about", "features", "orgs", "pricing", "settings", "sponsors", "topics", "marketplace", "login", "join"}
 
 
 def normalize_url(url: str) -> str:
@@ -36,6 +38,14 @@ def platform_of(url: str) -> str | None:
 def harvest_links(text: str) -> list[str]:
     found = (normalize_url(m.rstrip(".,;:!?")) for m in URL_RE.findall(text))
     return list(dict.fromkeys(found))
+
+
+def github_logins(text: str) -> list[str]:
+    found = {}
+    for login in GITHUB_RE.findall(text):
+        if login.casefold() not in GITHUB_RESERVED:
+            found.setdefault(login.casefold(), login)
+    return list(found.values())
 
 
 def normalize_name(name: str) -> str:
