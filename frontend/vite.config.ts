@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  optimizeDeps: { include: ['@react-pdf/renderer'] },
   server: {
     proxy: {
       '/api': 'http://localhost:8000',

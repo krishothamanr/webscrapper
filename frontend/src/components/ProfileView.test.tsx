@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, test } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
 import type { Profile } from '../types'
 import { ProfileView } from './ProfileView'
+
+const download = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('../pdf/ProfilePdf', () => ({ downloadProfilePdf: download }))
 
 const minimal: Profile = {
   name: 'Ada Lovelace',
@@ -85,5 +89,11 @@ describe('ProfileView', () => {
     }
     render(<ProfileView profile={profile} onNewSearch={() => {}} />)
     expect(screen.getByText('Search match')).toBeTruthy()
+  })
+
+  test('Download PDF builds the file for this profile', async () => {
+    render(<ProfileView profile={minimal} onNewSearch={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: /download pdf/i }))
+    expect(download).toHaveBeenCalledWith(minimal)
   })
 })

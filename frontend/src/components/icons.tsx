@@ -45,6 +45,12 @@ export const Ring = (p: IconProps) => (
   </svg>
 )
 
+export const Download = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M8 2.5v7.5M4.75 6.75L8 10l3.25-3.25M3 13h10" />
+  </svg>
+)
+
 export const Spinner = (p: IconProps) => (
   <svg {...base(p)} className={`spin ${p.className ?? ''}`}>
     <circle cx="8" cy="8" r="5.5" opacity="0.25" />

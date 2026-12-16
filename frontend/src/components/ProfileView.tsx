@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Profile, Sourced } from '../types'
-import { ArrowUpRight } from './icons'
+import { ArrowUpRight, Download, Spinner } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
 const PLATFORM: Record<string, string> = {
@@ -55,6 +55,31 @@ function Proof({ by }: { by: string }) {
   )
 }
 
+function DownloadPdf({ profile }: { profile: Profile }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle')
+  const save = async () => {
+    setState('busy')
+    try {
+      const { downloadProfilePdf } = await import('../pdf/ProfilePdf')
+      await downloadProfilePdf(profile)
+      setState('idle')
+    } catch {
+      setState('error')
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={save}
+      disabled={state === 'busy'}
+      className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-night shadow-[0_8px_30px_-8px_rgb(138_166_255/0.7)] transition-[transform,box-shadow] duration-300 ease-out-expo hover:-translate-y-px hover:shadow-[0_12px_36px_-8px_rgb(138_166_255/0.9)] disabled:translate-y-0 disabled:opacity-60"
+    >
+      {state === 'busy' ? <Spinner /> : <Download />}
+      {state === 'busy' ? 'Preparing PDF…' : state === 'error' ? "Couldn't make the PDF, try again" : 'Download PDF'}
+    </button>
+  )
+}
+
 type Props = { profile: Profile; onNewSearch: () => void; actions?: ReactNode }
 
 export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
@@ -87,6 +112,7 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
             )}
           </div>
           <div className="flex flex-wrap gap-2">
+            <DownloadPdf profile={p} />
             {actions}
             <button
               type="button"
