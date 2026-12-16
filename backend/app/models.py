@@ -16,6 +16,10 @@ class LookupRequest(BaseModel):
     portfolio_url: OptText = None
 
 
+class SearchText(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
 class Candidate(BaseModel):
     id: str
     name: Text

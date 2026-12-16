@@ -52,6 +52,13 @@ export const checkCode = (code: string) =>
     },
   )
 
+export const parseQuery = (text: string) =>
+  call<LookupRequest>('/api/parse', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+
 export const findCandidates = (req: LookupRequest) =>
   call<{ candidates: Candidate[] }>('/api/candidates', {
     method: 'POST',

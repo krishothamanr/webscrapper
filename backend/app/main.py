@@ -5,12 +5,13 @@ from typing import Annotated
 import httpx
 import openai
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.config import Settings, get_settings
 from app.jobs import BusyError, JobStore
 from app.llm import LLM
-from app.models import Candidate, CandidatesResponse, Job, LookupRequest
+from app.models import Candidate, CandidatesResponse, Job, LookupRequest, SearchText
 from app.pipeline import Sources, build_profile, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
@@ -42,7 +43,7 @@ def get_sources() -> Sources:
         exa=ExaClient(http, settings.exa_api_key),
         github=GitHubClient(http, settings.github_token),
         read_page=lambda url: read_page(url, http),
-        llm=LLM(openai.OpenAI(api_key=settings.llm_api_key or "missing", base_url=settings.llm_base_url), settings.llm_model),
+        llm=LLM(openai.OpenAI(api_key=settings.llm_api_key or "missing", base_url=settings.llm_base_url), settings.llm_model, settings.llm_small_model),
     )
 
 
@@ -65,14 +66,27 @@ def check():
     return Response(status_code=204)
 
 
+@app.exception_handler(SourceLimitError)
+def source_limit(_: Request, e: SourceLimitError):
+    return JSONResponse({"detail": f"{e.service} free limit reached. Try again later."}, status_code=429)
+
+
+@app.exception_handler(SourceUnavailable)
+def source_unavailable(_: Request, e: SourceUnavailable):
+    return JSONResponse({"detail": f"{e.service} unavailable right now. Try again later."}, status_code=503)
+
+
+@app.post("/api/parse", dependencies=[Access])
+def parse(body: SearchText, s: SourcesDep) -> LookupRequest:
+    req = s.llm.parse_query(body.text)
+    if not req:
+        raise HTTPException(422, "Couldn't spot a name in that. Start with the person's name.")
+    return req
+
+
 @app.post("/api/candidates", dependencies=[Access])
 def candidates(req: LookupRequest, s: SourcesDep) -> CandidatesResponse:
-    try:
-        return CandidatesResponse(candidates=find_candidates(req, s))
-    except SourceLimitError as e:
-        raise HTTPException(429, f"{e.service} free limit reached. Try again later.")
-    except SourceUnavailable as e:
-        raise HTTPException(503, f"{e.service} unavailable right now. Try again later.")
+    return CandidatesResponse(candidates=find_candidates(req, s))
 
 
 @app.post("/api/profiles", status_code=202, dependencies=[Access])

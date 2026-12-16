@@ -153,3 +153,20 @@ def test_sources_build_without_keys(monkeypatch):
         assert main.get_sources().llm is not None
     finally:
         main.get_sources.cache_clear()
+
+
+def test_parse_returns_request(client):
+    r = client.post("/api/parse", json={"text": "Ada Lovelace at Analytical Engines"}, headers=H)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Ada Lovelace"
+
+
+def test_parse_requires_code(client):
+    assert client.post("/api/parse", json={"text": "Ada Lovelace"}).status_code == 401
+
+
+def test_parse_without_name_is_422(client):
+    main.app.dependency_overrides[main.get_sources] = lambda: sources(llm=FakeLLM(parsed=None))
+    r = client.post("/api/parse", json={"text": "someone at zoho"}, headers=H)
+    assert r.status_code == 422
+    assert "name" in r.json()["detail"]

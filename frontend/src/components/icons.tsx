@@ -65,6 +65,30 @@ export const Search = (p: IconProps) => (
   </svg>
 )
 
+export const ArrowUp = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M8 13V3M4 7l4-4 4 4" />
+  </svg>
+)
+
+export const Paperclip = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M13 7.5l-5.2 5.2a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L6.3 11.2a1 1 0 0 1-1.5-1.5L10 4.5" />
+  </svg>
+)
+
+export const Close = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+  </svg>
+)
+
+export const Plus = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M8 2.5v11M2.5 8h11" />
+  </svg>
+)
+
 export const Chevron = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M4 6l4 4 4-4" />

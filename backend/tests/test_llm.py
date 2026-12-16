@@ -133,3 +133,57 @@ def test_write_summary_drops_unsourced_points():
     summary, a = LLM(FakeClient(reply(strengths, [point("Invented", "Python")])), "m").write_summary(p)
     assert [x.text for x in a.strengths] == ["Go", "S0", "S1", "S2", "S3"]
     assert a.gaps == []
+
+
+def parsed(**fields):
+    base = {"name": None, "company": None, "city": None, "role": None, "github_url": None, "linkedin_url": None, "portfolio_url": None}
+    return json.dumps(base | fields)
+
+
+def test_parse_query_returns_lookup_request():
+    text = "krishothaman studying in srm rmp, btech cse degree working at hcl guvi"
+    client = FakeClient(parsed(name="krishothaman", company="hcl guvi", role="btech cse, srm rmp"))
+    req = LLM(client, "m").parse_query(text)
+    assert req == LookupRequest(name="krishothaman", company="hcl guvi", role="btech cse, srm rmp")
+    assert text in client.calls[0]["messages"][1]["content"]
+
+
+def test_parse_query_drops_links_not_in_text():
+    client = FakeClient(parsed(name="Ada", github_url="https://github.com/ada", linkedin_url="https://linkedin.com/in/made-up"))
+    req = LLM(client, "m").parse_query("Ada github.com/ada")
+    assert req.github_url == "https://github.com/ada"
+    assert req.linkedin_url is None
+
+
+def test_parse_query_without_name_returns_none():
+    assert LLM(FakeClient(parsed(company="Zoho")), "m").parse_query("someone at zoho") is None
+
+
+def test_parse_query_uses_small_model():
+    client = FakeClient(parsed(name="Ada"))
+    LLM(client, "big", small_model="small").parse_query("Ada")
+    assert client.calls[0]["model"] == "small"
+
+
+def test_gpt_oss_models_think_less():
+    client = FakeClient(parsed(name="Ada"), parsed(name="Ada"))
+    LLM(client, "openai/gpt-oss-120b").parse_query("Ada")
+    LLM(client, "llama").parse_query("Ada")
+    assert client.calls[0]["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in client.calls[1]
+
+
+def limit_error():
+    return openai.RateLimitError("limit", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None)
+
+
+def test_falls_back_to_small_model_when_big_model_is_out():
+    client = FakeClient(limit_error(), json.dumps({"headline": None, "email": None, "phone": None, "skills": ["Go"]}))
+    facts = LLM(client, "big", small_model="small").extract_portfolio("text")
+    assert facts.skills == ["Go"]
+    assert [c["model"] for c in client.calls] == ["big", "small"]
+
+
+def test_limit_on_both_models_raises():
+    with pytest.raises(SourceLimitError):
+        LLM(FakeClient(limit_error(), limit_error()), "big", small_model="small").extract_portfolio("text")

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "frontend/src/index.css"
+        ],
+        "createdAt": "2026-12-16T09:43:33.975Z",
+        "reason": "user requested shimmering loading text (collectui loading reference); animated status shimmer, not decorative heading"
+      }
+    ]
+  }
+}

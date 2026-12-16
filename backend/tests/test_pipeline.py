@@ -57,10 +57,14 @@ class FakeGitHub:
 
 
 class FakeLLM:
-    def __init__(self, groups=(), linkedin=None, portfolio=None):
+    def __init__(self, groups=(), linkedin=None, portfolio=None, parsed=LookupRequest(name="Ada Lovelace")):
         self.groups = list(groups)
+        self.parsed = parsed
         self.portfolio = portfolio or PortfolioFacts(headline=None, email=None, phone=None, skills=[])
         self.linkedin = linkedin or LinkedInFacts(headline=None, location=None, email=None, phone=None, website=None, experience=[], education=[], skills=[])
+
+    def parse_query(self, text):
+        return self.parsed
 
     def group_candidates(self, req, hits, users):
         return self.groups

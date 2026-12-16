@@ -1,28 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AuthError, findCandidates, pollProfile, startProfile, wake } from './api'
+import { AuthError, findCandidates, parseQuery, pollProfile, startProfile, wake } from './api'
 import { AccessGate } from './components/AccessGate'
 import { CandidateList } from './components/CandidateList'
 import { Mark } from './components/icons'
 import { ProfileView } from './components/ProfileView'
 import { ProgressSteps } from './components/ProgressSteps'
 import { SearchForm } from './components/SearchForm'
+import { Thinking } from './components/Thinking'
 import { WakeBanner, type ServerState } from './components/WakeBanner'
 import { shouldAutoBuild } from './lib'
 import type { Candidate, Job, LookupRequest } from './types'
 
 type Screen = 'gate' | 'form' | 'candidates' | 'building' | 'profile'
+type Stage = 'reading' | 'searching' | null
 
-const TAGS = ['LinkedIn', 'GitHub', 'Portfolio', 'LeetCode', 'Kaggle', 'Stack Overflow']
+
+const LINKS = { github_url: 'GitHub link', linkedin_url: 'LinkedIn link', portfolio_url: 'Portfolio link' } as const
+
+function Understood({ req }: { req: LookupRequest }) {
+  const parts = [
+    req.name,
+    req.company,
+    req.city,
+    req.role,
+    ...Object.entries(LINKS).flatMap(([k, label]) => (req[k as keyof typeof LINKS] ? [label] : [])),
+  ].filter(Boolean)
+  return (
+    <ul className="enter flex flex-wrap justify-center gap-1.5" aria-label="Searching for">
+      {parts.map((p) => (
+        <li key={p} className="rounded-full border border-white/15 bg-night/50 px-3 py-1 text-sm text-soft">
+          {p}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>(() => (sessionStorage.getItem('accessCode') ? 'form' : 'gate'))
   const [server, setServer] = useState<ServerState>('ready')
+  const [text, setText] = useState('')
   const [req, setReq] = useState<LookupRequest>({ name: '' })
   const [pdf, setPdf] = useState<File | null>(null)
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [chosen, setChosen] = useState<Candidate | null>(null)
   const [job, setJob] = useState<Job | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [stage, setStage] = useState<Stage>(null)
   const [error, setError] = useState<string | null>(null)
   const run = useRef(0)
 
@@ -35,6 +58,18 @@ export default function App() {
   }, [])
 
   useEffect(boot, [boot])
+
+  useEffect(() => {
+    if (screen !== 'profile') return
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Backspace' || e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return
+      e.preventDefault()
+      setScreen('candidates')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [screen])
 
   function fail(e: unknown, back: Screen) {
     if (e instanceof AuthError) {
@@ -63,12 +98,15 @@ export default function App() {
     }
   }
 
-  async function search(request: LookupRequest, file: File | null) {
-    setReq(request)
+  async function search(typed: string, file: File | null) {
+    setText(typed)
     setPdf(file)
     setError(null)
-    setBusy(true)
+    setStage('reading')
     try {
+      const request = await parseQuery(typed)
+      setReq(request)
+      setStage('searching')
       const found = await findCandidates(request)
       setCandidates(found)
       if (shouldAutoBuild(found)) void build(found[0], request, file)
@@ -76,12 +114,13 @@ export default function App() {
     } catch (e) {
       fail(e, 'form')
     } finally {
-      setBusy(false)
+      setStage(null)
     }
   }
 
   function startOver() {
     run.current++
+    setText('')
     setReq({ name: '' })
     setPdf(null)
     setError(null)
@@ -125,31 +164,29 @@ export default function App() {
         )}
 
         {screen === 'form' && (
-          <section className="glow-card enter relative overflow-hidden rounded-[28px] px-7 pt-12 pb-14 sm:px-12 sm:pt-16">
-            <div className="max-w-xl">
-              <ul className="mb-6 flex flex-wrap gap-1.5" aria-label="Searches">
-                {TAGS.map((t) => (
-                  <li key={t} className="rounded-full border border-white/20 bg-night/30 px-2.5 py-0.5 text-xs font-medium text-soft">
-                    {t}
-                  </li>
-                ))}
-              </ul>
+          <section className="glow-card enter relative overflow-hidden rounded-[28px] px-5 pt-14 pb-16 sm:px-12 sm:pt-20 sm:pb-20">
+            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
               <h1 className="text-[2.6rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance sm:text-6xl">
                 Find the person behind the name.
               </h1>
-              <p className="mt-4 max-w-md text-[17px] text-soft">
-                A sourced professional profile from a name and a few details. Every fact links to where it was found.
+              <p className="mt-4 max-w-lg text-[17px] text-balance text-soft">
+                Describe who you're looking for the way you'd say it. Every fact in the profile links to where it was found.
               </p>
-              <div className="mt-9">
-                <SearchForm initial={req} initialPdf={pdf} busy={busy} onSubmit={search} />
+              <div className="mt-10 w-full text-left">
+                <SearchForm initial={text} initialPdf={pdf} busy={stage !== null} onSubmit={search} />
               </div>
+              {stage && (
+                <div className="mt-7 flex flex-col items-center gap-3">
+                  <Thinking label={stage === 'reading' ? 'Reading your search' : 'Searching LinkedIn, GitHub and the web'} />
+                  {stage === 'searching' && <Understood req={req} />}
+                </div>
+              )}
               {error && (
-                <p role="alert" className="mt-5 max-w-md rounded-xl border border-danger/30 bg-night/60 px-4 py-3 text-sm text-danger">
+                <p role="alert" className="mt-6 max-w-md rounded-xl border border-danger/30 bg-night/60 px-4 py-3 text-sm text-danger">
                   {error}
                 </p>
               )}
             </div>
-            {busy && <div aria-hidden className="sweep absolute inset-x-0 bottom-0 h-[3px]" />}
           </section>
         )}
 
@@ -163,7 +200,14 @@ export default function App() {
           <section className="glow-soft enter relative overflow-hidden rounded-[28px] border border-line px-6 py-9 sm:px-10">
             <div className="max-w-xl">
               <h2 className="text-3xl font-semibold tracking-[-0.03em]">{chosen?.name}</h2>
-              <p className="mt-2 text-soft">Building the profile. This takes about half a minute.</p>
+              {error ? (
+                <p className="mt-2 text-soft">Building the profile stopped.</p>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <Thinking label={job?.steps.find((s) => s.state === 'running')?.label ?? 'Starting'} />
+                  <span className="text-sm text-muted">about half a minute</span>
+                </div>
+              )}
               <div className="mt-7">
                 <ProgressSteps steps={job?.steps ?? []} />
               </div>
@@ -189,7 +233,21 @@ export default function App() {
           </section>
         )}
 
-        {screen === 'profile' && job?.profile && <ProfileView profile={job.profile} onNewSearch={startOver} />}
+        {screen === 'profile' && job?.profile && (
+          <ProfileView
+            profile={job.profile}
+            onNewSearch={startOver}
+            actions={
+              <button
+                type="button"
+                onClick={() => setScreen('candidates')}
+                className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
+              >
+                Back to results
+              </button>
+            }
+          />
+        )}
       </main>
     </div>
   )

@@ -10,6 +10,7 @@ from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
 MAX_TEXT = 12000
+HIT_TEXT = 800
 
 RULES = (
     "Use only facts present in the given text. Use null when something is not stated. "
@@ -58,6 +59,26 @@ class PortfolioFacts(BaseModel):
 
 class CandidateList(BaseModel):
     candidates: list[Candidate]
+
+
+class QueryFields(BaseModel):
+    name: str | None
+    company: str | None
+    city: str | None
+    role: str | None
+    github_url: str | None
+    linkedin_url: str | None
+    portfolio_url: str | None
+
+
+PARSE_RULES = (
+    "Turn a recruiter's one-line description of a person into search fields. Copy words exactly as typed; "
+    "never expand abbreviations, fix spellings or add anything. Use null when a field is not stated. "
+    "`name`: the person's name only. `company`: their current employer if stated, otherwise their college. "
+    "`city`: their town or city. `role`: every other detail about them in a few comma-separated words, "
+    "such as job title, degree, branch, college when `company` holds the employer, and skills. "
+    "Link fields only for links in the text. Reply with JSON matching the schema."
+)
 
 
 URL_FIELDS = ("linkedin_url", "github_url", "portfolio_url")
@@ -124,38 +145,51 @@ def profile_sources(value) -> set[str]:
 
 
 class LLM:
-    def __init__(self, client: openai.OpenAI, model: str):
+    def __init__(self, client: openai.OpenAI, model: str, small_model: str | None = None):
         self.client = client
         self.model = model
+        self.small_model = small_model or model
 
-    def _complete(self, system: str, user: str, response_format: dict | None = None) -> str:
+    def _complete(self, system: str, user: str, response_format: dict | None = None, model: str | None = None) -> str:
+        model = model or self.model
         kw = {"response_format": response_format} if response_format else {}
         try:
             r = self.client.chat.completions.create(
-                model=self.model,
+                model=model,
                 temperature=0,
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
                 **kw,
             )
         except openai.RateLimitError as e:
+            if model != self.small_model:
+                return self._complete(system, user, response_format, self.small_model)
             raise SourceLimitError("LLM") from e
         except openai.APIError as e:
             raise SourceUnavailable("LLM", str(e)) from e
         return r.choices[0].message.content or ""
 
-    def _ask[T: BaseModel](self, schema: type[T], system: str, user: str) -> T:
+    def _ask[T: BaseModel](self, schema: type[T], system: str, user: str, model: str | None = None) -> T:
         fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
         for _ in range(2):
             try:
-                return schema.model_validate_json(self._complete(system, user, fmt))
+                return schema.model_validate_json(self._complete(system, user, fmt, model))
             except ValidationError:
                 continue
         raise SourceUnavailable("LLM", f"invalid {schema.__name__} reply")
 
+    def parse_query(self, text: str) -> LookupRequest | None:
+        f = self._ask(QueryFields, PARSE_RULES, text, self.small_model)
+        typed = text.casefold()
+        links = {k: getattr(f, k) for k in URL_FIELDS if getattr(f, k) and normalize_url(getattr(f, k)).split("://")[1].casefold() in typed}
+        name = (f.name or "").strip()
+        if len(name) < 2:
+            return None
+        return LookupRequest(name=name[:100], company=f.company, city=f.city, role=f.role, **links)
+
     def group_candidates(self, req: LookupRequest, hits: list[SearchHit], gh_users: list[dict]) -> list[Candidate]:
         payload = {
             "looking_for": req.model_dump(exclude_none=True),
-            "search_results": [{"url": h.url, "title": h.title, "text": h.text[:1500]} for h in hits],
+            "search_results": [{"url": h.url, "title": h.title, "text": h.text[:HIT_TEXT]} for h in hits],
             "github_users": [
                 {k: u.get(k) for k in ("login", "name", "html_url", "blog", "company", "location", "bio")} for u in gh_users
             ],
