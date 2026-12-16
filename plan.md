@@ -61,7 +61,7 @@ Budget: 4–5 days for the first version.
 Without login, LinkedIn gives only the profile link and the headline (from search). Full history comes from LinkedIn's own **Save to PDF** (profile → More → Save to PDF), which the user uploads. No LinkedIn scraping and no logged-in automation.
 
 ### The LLM's three jobs
-Group search results into distinct people and rank them against the given details; pull facts out of LinkedIn PDF and portfolio text; write a 3–4 line summary from the assembled profile only. It uses facts from the text only, and its output is checked (unknown URLs are dropped; email and phone must appear verbatim in the source).
+Group search results into distinct people and rank them against the given details; pull facts out of LinkedIn PDF and portfolio text; write a 3–4 line summary plus the strengths & gaps analysis from the assembled profile only. It uses facts from the text only, and its output is checked (unknown URLs are dropped; email and phone must appear verbatim in the source).
 
 ### Approaches considered
 | Decision | Options | Picked and why |
@@ -74,6 +74,15 @@ Group search results into distinct people and rank them against the given detail
 | PDF | Playwright on the server (too heavy for Render free: 512 MB RAM, 0.1 CPU); browser print dialog; @react-pdf/renderer | **@react-pdf/renderer** in the browser: one click, selectable text, no server load |
 | LLM | Groq free; Gemini free; Claude (paid) | **Groq** (no card, fast); provider is env config, so Gemini works by changing `LLM_BASE_URL` / `LLM_MODEL` |
 | Hosting | All on Vercel (Python functions can't fit agent-reach comfortably); Vercel + Render | **Vercel (frontend) + Render (backend)**, PollingTool's setup |
+
+### Strengths & gaps (amendment 2026-12-16)
+Why: leads come in bulk from YouTube and college tie-ups; sales needs to know what each person is good at and where they fall short, so they can pitch the matching course. Profile Scout produces the analysis; the pitch is sales' job.
+- The summary step makes one structured LLM call that returns the summary plus an analysis: a **level** (Beginner, Intermediate or Advanced) with a one-line reason, up to 5 **strengths**, up to 4 **gaps**, the areas with **not enough data**, and up to 3 **pitch areas** (plain skill areas such as "Backend development"; no GUVI course list yet).
+- The summary text names the level and the main gaps.
+- Every strength and gap carries its evidence and a `source_url`; code drops any point whose `source_url` is not one the profile already holds. A gap is a missing skill the evidence shows ("all 6 repos are front-end"), never "no data".
+- When the profile has no projects, experience or skills, no analysis is shown, with the note "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
+- Shown under the summary on the profile page and in the PDF.
+- Hugging Face models were considered and dropped: Render's free 512 MB can't hold a useful model, and the Groq model already in use is stronger and free.
 
 ### Non-goals (v1)
 Scoring against a job description; same-username guessing on other sites; editing results before download; saving lookup history; user accounts; social, design, writing or video sites.
@@ -459,7 +468,23 @@ Behavior the tests pin:
 - [ ] **Step 5:** Run `npm test`. Expected: PASS. Manual check: download a PDF from a real lookup and confirm it opens and is 1–2 pages for a typical profile.
 - [ ] **Step 6:** Commit `"pdf download"`.
 
-### Task 14: Deploy
+### Task 14: Strengths & gaps
+
+**Files:**
+- Modify: `backend/app/models.py`, `backend/app/llm.py`, `backend/app/pipeline.py`
+- Modify: `frontend/src/types.ts`, `frontend/src/components/ProfileView.tsx`, `frontend/src/pdf/ProfilePdf.tsx`
+- Test: `backend/tests/test_llm.py`, `backend/tests/test_pipeline.py`, `frontend/src/components/ProfileView.test.tsx`, `frontend/src/pdf/ProfilePdf.test.tsx`
+
+**Interfaces:**
+- Produces: `Point(text: str, evidence: str, source_url: str)`; `Analysis(level: Literal["Beginner", "Intermediate", "Advanced"], level_reason: str, strengths: list[Point], gaps: list[Point], unclear: list[str], pitch_areas: list[str])`; `Profile.analysis: Analysis | None = None`; `LLM.write_summary(profile) -> tuple[str, Analysis]` (one `_ask` with schema `SummaryReply(summary: str, analysis: Analysis)`; points whose `source_url` is not in `profile_sources(profile)` are dropped; lists capped 5/4/3); `STEP_LABELS["summary"] = "Writing summary and analysis"`.
+
+- [ ] **Step 1: Write failing tests:** `test_write_summary_returns_summary_and_analysis`; `test_write_summary_drops_unsourced_points`; `test_build_profile_sets_analysis`; `test_build_profile_thin_data_has_no_analysis` (note "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."); frontend: the profile page shows the level, strengths and gaps; the PDF with an analysis is larger than without.
+- [ ] **Step 2:** Run `uv run pytest` and `npm test`. Expected: FAIL.
+- [ ] **Step 3:** Implement per the Strengths & gaps design.
+- [ ] **Step 4:** Run `uv run pytest`, `npm test`, `npm run build`, `npm run lint`. Expected: PASS. Manual check: one live lookup shows a level, sourced strengths and gaps.
+- [ ] **Step 5:** Commit `"strengths and gaps analysis"`.
+
+### Task 15: Deploy
 
 **Files:**
 - Create: `frontend/vercel.json`
@@ -472,7 +497,7 @@ Behavior the tests pin:
   - The live Vercel site: wake banner → gate → a full lookup → the PDF downloads. The browser console shows no CSP errors.
 - [ ] **Step 4:** Commit `"deploy config"` and push.
 
-### Task 15: README
+### Task 16: README
 
 **Files:**
 - Create: `README.md`

@@ -10,6 +10,7 @@ const minimal: Profile = {
   email: null,
   phone: null,
   summary: null,
+  analysis: null,
   linkedin_url: null,
   github_url: null,
   portfolio_url: null,
@@ -31,6 +32,7 @@ const full: Profile = {
   email: { value: 'ada@ada.dev', source_url: 'https://ada.dev' },
   phone: { value: '+91 98765 43210', source_url: 'https://ada.dev' },
   summary: 'Ada builds developer tools in Go and Python.',
+  analysis: null,
   linkedin_url: li,
   github_url: 'https://github.com/ada',
   portfolio_url: 'https://ada.dev',
@@ -64,6 +66,19 @@ describe('ProfilePdf', () => {
   test('test_pdf_renders_full_profile', async () => {
     const [small, big] = await Promise.all([render(minimal), render(full)])
     expect(big.size).toBeGreaterThan(small.size)
+  })
+
+  test('test_pdf_includes_strengths_and_gaps', async () => {
+    const analysis = {
+      level: 'Intermediate' as const,
+      level_reason: 'Five years at Infosys',
+      strengths: [{ text: 'Go services', evidence: 'Main language across repos', source_url: 'https://github.com/ada' }],
+      gaps: [{ text: 'Cloud deployment', evidence: 'No infra or cloud work in jobs or repos', source_url: 'uploaded LinkedIn PDF' }],
+      unclear: ['System design'],
+      pitch_areas: ['Cloud and DevOps'],
+    }
+    const [without, withIt] = await Promise.all([render(full), render({ ...full, analysis })])
+    expect(withIt.size).toBeGreaterThan(without.size)
   })
 
   test('downloads as <slug>-profile.pdf', async () => {

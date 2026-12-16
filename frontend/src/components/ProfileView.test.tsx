@@ -14,6 +14,7 @@ const minimal: Profile = {
   email: null,
   phone: null,
   summary: null,
+  analysis: null,
   linkedin_url: null,
   github_url: null,
   portfolio_url: null,
@@ -89,6 +90,34 @@ describe('ProfileView', () => {
     }
     render(<ProfileView profile={profile} onNewSearch={() => {}} />)
     expect(screen.getByText('Search match')).toBeTruthy()
+  })
+
+  test('strengths and gaps show the level and cite their sources', () => {
+    const profile: Profile = {
+      ...minimal,
+      summary: 'Beginner front-end developer; no backend work yet.',
+      analysis: {
+        level: 'Beginner',
+        level_reason: 'Student with small personal projects',
+        strengths: [{ text: 'React front-end', evidence: '4 of 6 repos', source_url: 'https://github.com/ada' }],
+        gaps: [{ text: 'Backend and databases', evidence: 'No server code in any repo', source_url: 'https://github.com/ada' }],
+        unclear: ['Data structures'],
+        pitch_areas: ['Full-stack development'],
+      },
+    }
+    render(<ProfileView profile={profile} onNewSearch={() => {}} />)
+    expect(screen.getByRole('heading', { name: 'Strengths & gaps' })).toBeTruthy()
+    expect(screen.getByText('Beginner')).toBeTruthy()
+    expect(screen.getByText('React front-end')).toBeTruthy()
+    expect(screen.getByText('Backend and databases')).toBeTruthy()
+    expect(screen.getByText(/Data structures/)).toBeTruthy()
+    expect(screen.getByText(/Full-stack development/)).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: /github\.com/ })[0].getAttribute('href')).toBe('https://github.com/ada')
+  })
+
+  test('no analysis hides the strengths section', () => {
+    render(<ProfileView profile={minimal} onNewSearch={() => {}} />)
+    expect(screen.queryByRole('heading', { name: 'Strengths & gaps' })).toBeNull()
   })
 
   test('Download PDF builds the file for this profile', async () => {

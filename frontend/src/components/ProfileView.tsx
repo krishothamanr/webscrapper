@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { Profile, Sourced } from '../types'
+import type { Analysis, Point, Profile, Sourced } from '../types'
 import { ArrowUpRight, Download, Spinner } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
@@ -52,6 +52,57 @@ function Proof({ by }: { by: string }) {
     <span className={`rounded-full px-2 py-0.5 text-xs ${by === 'search-match' ? 'bg-skip/10 text-skip' : 'bg-done/10 text-done'}`}>
       {PROOF[by] ?? by}
     </span>
+  )
+}
+
+function Points({ title, items, dot }: { title: string; items: Point[]; dot: string }) {
+  if (items.length === 0) return null
+  return (
+    <div>
+      <h4 className="mb-3 text-xs font-semibold tracking-wide text-muted uppercase">{title}</h4>
+      <ul className="flex flex-col gap-3">
+        {items.map((x, i) => (
+          <li key={i} className="grid grid-cols-[auto_1fr] gap-x-2.5">
+            <span className={`mt-2 size-1.5 rounded-full ${dot}`} />
+            <span className="font-medium">{x.text}</span>
+            <span className="col-start-2 flex flex-wrap items-baseline gap-x-3 text-sm text-soft">
+              {x.evidence}
+              <SourceLink url={x.source_url} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function StrengthsGaps({ a }: { a: Analysis }) {
+  return (
+    <Section title="Strengths & gaps">
+      <p className="mb-5 flex flex-wrap items-center gap-3 text-sm text-soft">
+        <span className="rounded-full bg-glow/15 px-2.5 py-0.5 text-xs font-semibold text-glow">{a.level}</span>
+        {a.level_reason}
+      </p>
+      <div className="grid gap-6 sm:grid-cols-2">
+        <Points title="Strong in" items={a.strengths} dot="bg-done" />
+        <Points title="Gaps" items={a.gaps} dot="bg-skip" />
+      </div>
+      {(a.unclear.length > 0 || a.pitch_areas.length > 0) && (
+        <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 text-sm">
+          {a.unclear.length > 0 && <p className="text-muted">Not enough data to judge: {a.unclear.join(', ')}</p>}
+          {a.pitch_areas.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-soft">
+              Pitch areas
+              {a.pitch_areas.map((x) => (
+                <span key={x} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-ink">
+                  {x}
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
+    </Section>
   )
 }
 
@@ -132,6 +183,7 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
               <p className="max-w-[68ch] text-[15px] leading-relaxed whitespace-pre-line text-ink">{p.summary}</p>
             </Section>
           )}
+          {p.analysis && <StrengthsGaps a={p.analysis} />}
           {p.experience.length > 0 && (
             <Section title="Experience">
               <ul className="flex flex-col gap-5">

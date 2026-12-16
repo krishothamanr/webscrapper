@@ -1,7 +1,7 @@
 import { Document, Link, Page, StyleSheet, Text, View, pdf } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { slug } from '../lib'
-import type { Profile } from '../types'
+import type { Point, Profile } from '../types'
 
 const INK = '#141a2e'
 const SOFT = '#4a5372'
@@ -62,6 +62,23 @@ function Url({ href, children }: { href: string; children?: ReactNode }) {
   )
 }
 
+function Points({ title, items }: { title: string; items: Point[] }) {
+  if (items.length === 0) return null
+  return (
+    <View style={{ marginTop: 6 }}>
+      <Text style={[s.strong, { fontSize: 9.5 }]}>{title}</Text>
+      {items.map((x, i) => (
+        <View key={i} style={{ marginTop: 3 }} wrap={false}>
+          <Text>- {x.text}</Text>
+          <Text style={[s.small, { marginLeft: 8 }]}>
+            {x.evidence} (<Url href={x.source_url} />)
+          </Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
 export function ProfilePdf({ profile: p }: { profile: Profile }) {
   const links = [
     p.github_url && ['GitHub', p.github_url],
@@ -69,6 +86,7 @@ export function ProfilePdf({ profile: p }: { profile: Profile }) {
     p.portfolio_url && ['Portfolio', p.portfolio_url],
   ].filter(Boolean) as [string, string][]
   const g = p.github
+  const a = p.analysis
   const made = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
@@ -91,6 +109,24 @@ export function ProfilePdf({ profile: p }: { profile: Profile }) {
         {p.summary && (
           <Section title="Summary">
             <Text>{p.summary}</Text>
+          </Section>
+        )}
+
+        {a && (
+          <Section title="Strengths & gaps">
+            <Text>
+              <Text style={s.strong}>{a.level}</Text>
+              <Text style={s.small}>  ·  {a.level_reason}</Text>
+            </Text>
+            <Points title="Strong in" items={a.strengths} />
+            <Points title="Gaps" items={a.gaps} />
+            {a.unclear.length > 0 && <Text style={[s.tiny, { marginTop: 6 }]}>Not enough data to judge: {a.unclear.join(', ')}</Text>}
+            {a.pitch_areas.length > 0 && (
+              <Text style={{ marginTop: 4 }}>
+                <Text style={s.strong}>Pitch areas: </Text>
+                {a.pitch_areas.join(', ')}
+              </Text>
+            )}
           </Section>
         )}
 

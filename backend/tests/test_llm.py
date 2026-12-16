@@ -6,7 +6,7 @@ import openai
 import pytest
 
 from app.llm import GROUP_RULES, LLM, keep_known_urls, verbatim_or_none
-from app.models import Candidate, LookupRequest, Profile
+from app.models import Candidate, LookupRequest, Profile, Sourced
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
@@ -109,5 +109,27 @@ def test_group_candidates_returns_candidates_and_sends_hits():
     assert "https://linkedin.com/in/ada" in client.calls[0]["messages"][-1]["content"]
 
 
-def test_write_summary_returns_text():
-    assert LLM(FakeClient("  Ada builds things.  "), "m").write_summary(Profile(name="Ada")) == "Ada builds things."
+def point(text, url="https://github.com/ada"):
+    return {"text": text, "evidence": "seen in repos", "source_url": url}
+
+
+def reply(strengths, gaps):
+    analysis = {"level": "Beginner", "level_reason": "Student with small projects", "strengths": strengths, "gaps": gaps, "unclear": ["DSA"], "pitch_areas": ["Backend development"]}
+    return json.dumps({"summary": "  Ada is a beginner; no backend work yet.  ", "analysis": analysis})
+
+
+def test_write_summary_returns_summary_and_analysis():
+    p = Profile(name="Ada", github_url="https://github.com/ada")
+    summary, a = LLM(FakeClient(reply([point("Front-end")], [point("Backend")])), "m").write_summary(p)
+    assert summary == "Ada is a beginner; no backend work yet."
+    assert a.level == "Beginner" and a.level_reason == "Student with small projects"
+    assert [x.text for x in a.strengths] == ["Front-end"] and [x.text for x in a.gaps] == ["Backend"]
+    assert a.unclear == ["DSA"] and a.pitch_areas == ["Backend development"]
+
+
+def test_write_summary_drops_unsourced_points():
+    p = Profile(name="Ada", github_url="https://github.com/ada", skills=[Sourced(value="Go", source_url="uploaded LinkedIn PDF")])
+    strengths = [point("Made up", "https://elsewhere.dev"), point("Go", "uploaded LinkedIn PDF")] + [point(f"S{i}") for i in range(6)]
+    summary, a = LLM(FakeClient(reply(strengths, [point("Invented", "Python")])), "m").write_summary(p)
+    assert [x.text for x in a.strengths] == ["Go", "S0", "S1", "S2", "S3"]
+    assert a.gaps == []

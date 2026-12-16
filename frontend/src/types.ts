@@ -68,6 +68,21 @@ export type OtherLink = {
   source_url: string
 }
 
+export type Point = {
+  text: string
+  evidence: string
+  source_url: string
+}
+
+export type Analysis = {
+  level: 'Beginner' | 'Intermediate' | 'Advanced'
+  level_reason: string
+  strengths: Point[]
+  gaps: Point[]
+  unclear: string[]
+  pitch_areas: string[]
+}
+
 export type Profile = {
   name: string
   headline: Sourced | null
@@ -75,6 +90,7 @@ export type Profile = {
   email: Sourced | null
   phone: Sourced | null
   summary: string | null
+  analysis: Analysis | null
   linkedin_url: string | null
   github_url: string | null
   portfolio_url: string | null

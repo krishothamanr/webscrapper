@@ -83,6 +83,21 @@ class OtherLink(BaseModel):
     source_url: str
 
 
+class Point(BaseModel):
+    text: str
+    evidence: str
+    source_url: str
+
+
+class Analysis(BaseModel):
+    level: Literal["Beginner", "Intermediate", "Advanced"]
+    level_reason: str
+    strengths: list[Point]
+    gaps: list[Point]
+    unclear: list[str]
+    pitch_areas: list[str]
+
+
 class Profile(BaseModel):
     name: str
     headline: Sourced | None = None
@@ -90,6 +105,7 @@ class Profile(BaseModel):
     email: Sourced | None = None
     phone: Sourced | None = None
     summary: str | None = None
+    analysis: Analysis | None = None
     linkedin_url: str | None = None
     github_url: str | None = None
     portfolio_url: str | None = None
@@ -110,7 +126,7 @@ STEP_LABELS: dict[StepKey, str] = {
     "linkedin": "Reading LinkedIn",
     "portfolio": "Reading portfolio",
     "links": "Finding coding profiles",
-    "summary": "Writing summary",
+    "summary": "Writing summary and analysis",
 }
 
 

@@ -55,3 +55,8 @@ def test_search_hit_matches_surname_only():
 
 def test_search_hit_matches_no_clues_given():
     assert not search_hit_matches(clues("Ada Lovelace"), "Ada Lovelace", "Ada Lovelace profile")
+
+
+def test_search_hit_matches_city_from_full_linkedin_location():
+    clues = PersonClues("Krishothaman", None, "Chennai, Tamil Nadu, India (IN)", None, None)
+    assert search_hit_matches(clues, "Krishothaman", "Chennai https://krishothaman.vercel.app/")

@@ -14,6 +14,7 @@ from app.sources.linkedin_pdf import pdf_text
 
 NOT_PORTFOLIO = {"linkedin.com", "github.com", *ALLOWED_PLATFORMS}
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+THIN_DATA = "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
 NO_GITHUB = "No GitHub account found"
 PDF_HINT = ". Upload their LinkedIn PDF to check for a linked GitHub."
 SEVERAL_GITHUB = "Several GitHub accounts match this name. Add their GitHub link or upload their LinkedIn PDF."
@@ -233,7 +234,10 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
         p.other_links = list(found.values())
 
     def summary():
-        p.summary = s.llm.write_summary(p)
+        p.summary, analysis = s.llm.write_summary(p)
+        if not (p.projects or p.experience or p.skills):
+            return THIN_DATA
+        p.analysis = analysis
 
     def run(key: StepKey, fn) -> None:
         on_step(Step(key=key, label=STEP_LABELS[key], state="running"))

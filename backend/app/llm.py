@@ -5,7 +5,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from app.links import normalize_url
-from app.models import Candidate, LookupRequest, Profile
+from app.models import Analysis, Candidate, LookupRequest, Profile
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
@@ -88,6 +88,41 @@ def verbatim_or_none(value: str | None, source_text: str) -> str | None:
     return value if any(tail in re.sub(r"\D", "", m) for m in PHONE_RE.findall(source_text)) else None
 
 
+SUMMARY_RULES = (
+    "You assess a person's professional profile for a course advisor. Use only the profile JSON given; "
+    "no outside knowledge, no guesses, no praise the facts do not support. "
+    "An empty list or null means that source was not checked, not that the person lacks it. "
+    "`summary`: 3-4 plain-text lines that state their level and their main gaps. "
+    "`level`: Beginner (student or fresher, small personal projects), Intermediate (some professional work or "
+    "substantial projects), Advanced (several years of professional work or widely used projects); "
+    "`level_reason` is one short sentence citing the facts. "
+    "`strengths`: up to 5 technical skills or areas the evidence shows they are good at. "
+    "`gaps`: up to 4 technical skills the evidence shows they are missing or early in, judged only from what is "
+    "present, e.g. every repo and job is front-end, so backend is a gap. Never a gap because a list is empty, and never "
+    "frameworks, testing, tools or soft skills that repo names, languages and descriptions cannot show; those go in `unclear`. "
+    "Each strength and gap has one short `evidence` sentence and a `source_url` copied exactly from a source_url or url in the profile. "
+    "`unclear`: up to 4 areas that matter for their path but the profile cannot show. "
+    "`pitch_areas`: up to 3 skill areas to learn next, from the gaps, 1-4 words each, e.g. \"Backend development\". "
+    "Reply with JSON matching the schema."
+)
+
+
+class SummaryReply(BaseModel):
+    summary: str
+    analysis: Analysis
+
+
+URL_KEYS = {"source_url", "url", "linkedin_url", "github_url", "portfolio_url"}
+
+
+def profile_sources(value) -> set[str]:
+    if isinstance(value, dict):
+        return {u for k, v in value.items() for u in ({v} if k in URL_KEYS and isinstance(v, str) else profile_sources(v))}
+    if isinstance(value, list):
+        return {u for v in value for u in profile_sources(v)}
+    return set()
+
+
 class LLM:
     def __init__(self, client: openai.OpenAI, model: str):
         self.client = client
@@ -133,9 +168,13 @@ class LLM:
     def extract_portfolio(self, text: str) -> PortfolioFacts:
         return self._ask(PortfolioFacts, RULES + " The text is the person's own portfolio website.", text[:MAX_TEXT])
 
-    def write_summary(self, profile: Profile) -> str:
-        system = (
-            "Write a 3-4 line professional summary of this person using only the profile JSON given. "
-            "No outside knowledge, no guesses, no praise that the facts do not support. Plain text only."
-        )
-        return self._complete(system, profile.model_dump_json(exclude={"sources", "notes"})).strip()
+    def write_summary(self, profile: Profile) -> tuple[str, Analysis]:
+        facts = profile.model_dump(exclude={"sources", "notes", "summary", "analysis"})
+        r = self._ask(SummaryReply, SUMMARY_RULES, json.dumps(facts))
+        known = profile_sources(facts)
+        a = r.analysis
+        return r.summary.strip(), a.model_copy(update={
+            "strengths": [x for x in a.strengths if x.source_url in known][:5],
+            "gaps": [x for x in a.gaps if x.source_url in known][:4],
+            "pitch_areas": a.pitch_areas[:3],
+        })

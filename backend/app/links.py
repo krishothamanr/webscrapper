@@ -68,5 +68,6 @@ def search_hit_matches(clues: PersonClues, title: str, text: str) -> bool:
     tokens = re.findall(r"\w+", normalize_name(clues.name))
     if not tokens or not all(t in words if len(t) > 1 else any(w.startswith(t) for w in words) for t in tokens):
         return False
-    hints = [normalize_name(c) for c in (clues.company, clues.city, clues.github_username, clues.portfolio_host) if c]
+    city = clues.city.split(",")[0] if clues.city else None
+    hints = [normalize_name(c) for c in (clues.company, city, clues.github_username, clues.portfolio_host) if c]
     return any(h and h in hay for h in hints)

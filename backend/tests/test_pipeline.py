@@ -5,7 +5,7 @@ import pytest
 from fpdf import FPDF
 
 from app.llm import EducationFact, ExperienceFact, LinkedInFacts, PortfolioFacts
-from app.models import Candidate, LookupRequest
+from app.models import Analysis, Candidate, LookupRequest, Point
 from app.pipeline import Sources, build_profile, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
@@ -72,7 +72,15 @@ class FakeLLM:
         return self.portfolio
 
     def write_summary(self, profile):
-        return "Summary."
+        return "Summary.", ANALYSIS
+
+
+ANALYSIS = Analysis(
+    level="Intermediate", level_reason="Five years at Infosys",
+    strengths=[Point(text="Python", evidence="Main language in repos", source_url="https://github.com/ada")],
+    gaps=[], unclear=[], pitch_areas=["Cloud"],
+)
+THIN = "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
 
 
 def sources(exa=None, github=None, pages=None, llm=None):
@@ -162,6 +170,7 @@ def test_build_profile_full():
     links = {(o.platform, o.confirmed_by, o.url) for o in p.other_links}
     assert links == {("LeetCode", "self-linked", "https://leetcode.com/u/ada"), ("Kaggle", "search-match", "https://kaggle.com/ada")}
     assert p.summary == "Summary."
+    assert p.analysis == ANALYSIS and THIN not in p.notes
     assert "https://github.com/ada" in p.sources and "https://ada.dev" in p.sources
     assert all(u.startswith("http") for u in p.sources)
 
@@ -173,6 +182,7 @@ def test_build_profile_minimal():
     for note in ["No GitHub account found. Upload their LinkedIn PDF to check for a linked GitHub.", "No LinkedIn profile found", "No portfolio found"]:
         assert note in p.notes
     assert p.summary == "Summary."
+    assert p.analysis is None and THIN in p.notes
     assert steps[-1].key == "summary" and steps[-1].state == "done"
 
 
