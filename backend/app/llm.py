@@ -18,7 +18,7 @@ RULES = (
 
 GROUP_RULES = (
     " The input is web search results and GitHub users for a person lookup. Merge results that are the same person, "
-    "rank people by how well they match the given details, return at most 5, and copy URLs exactly as given. "
+    "rank people by how well they match the given details, return at most 10, and copy URLs exactly as given. "
     "`why` is one short sentence citing the matching detail. `id` can be any string."
 )
 
@@ -70,7 +70,7 @@ def keep_known_urls(candidates: list[Candidate], known: set[str]) -> list[Candid
         clean = {f: getattr(c, f) if getattr(c, f) and normalize_url(getattr(c, f)) in known else None for f in URL_FIELDS}
         if any(clean.values()):
             kept.append(c.model_copy(update=clean))
-    return [c.model_copy(update={"id": f"c{i}"}) for i, c in enumerate(kept[:5], 1)]
+    return [c.model_copy(update={"id": f"c{i}"}) for i, c in enumerate(kept[:10], 1)]
 
 
 PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")

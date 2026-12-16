@@ -1,0 +1,251 @@
+import type { ReactNode } from 'react'
+import type { OtherLink, Profile, Sourced } from '../types'
+import { ArrowUpRight } from './icons'
+import { SourceLink, hostOf } from './SourceLink'
+
+const PLATFORM: Record<string, string> = {
+  'leetcode.com': 'LeetCode',
+  'hackerrank.com': 'HackerRank',
+  'codeforces.com': 'Codeforces',
+  'codechef.com': 'CodeChef',
+  'kaggle.com': 'Kaggle',
+  'stackoverflow.com': 'Stack Overflow',
+}
+
+const span = (start: string | null, end: string | null) => (start && end ? `${start} – ${end}` : (start ?? end))
+
+const month = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-line bg-panel/80 p-6">
+      <h3 className="mb-4 text-sm font-semibold tracking-wide text-soft">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function OutLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-glow hover:decoration-glow"
+    >
+      {children}
+      <ArrowUpRight width={13} height={13} />
+    </a>
+  )
+}
+
+function groupBySource(items: Sourced[]) {
+  const groups = new Map<string, string[]>()
+  for (const s of items) groups.set(s.source_url, [...(groups.get(s.source_url) ?? []), s.value])
+  return [...groups]
+}
+
+const confirmed = (l: OtherLink) => (l.confirmed_by === 'self-linked' ? 'Linked by them' : 'Search match')
+
+type Props = { profile: Profile; onNewSearch: () => void; actions?: ReactNode }
+
+export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
+  const links = [
+    p.linkedin_url && { label: 'LinkedIn', url: p.linkedin_url },
+    p.github_url && { label: 'GitHub', url: p.github_url },
+    p.portfolio_url && { label: 'Portfolio', url: p.portfolio_url },
+  ].filter(Boolean) as { label: string; url: string }[]
+  const contacts = [p.location, p.email, p.phone].filter(Boolean) as Sourced[]
+
+  return (
+    <article className="enter flex flex-col gap-4">
+      <header className="glow-card relative overflow-hidden rounded-[28px] px-7 py-9 sm:px-10">
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="max-w-2xl">
+            <h2 className="text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">{p.name}</h2>
+            {p.headline && (
+              <p className="mt-3 text-lg text-soft">
+                {p.headline.value} <SourceLink url={p.headline.source_url} />
+              </p>
+            )}
+            {contacts.length > 0 && (
+              <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px] text-ink">
+                {contacts.map((c) => (
+                  <li key={c.value} className="flex items-baseline gap-1.5">
+                    {c.value} <SourceLink url={c.source_url} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {actions}
+            <button
+              type="button"
+              onClick={onNewSearch}
+              className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
+            >
+              New search
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-4">
+          {p.summary && (
+            <Section title="Summary">
+              <p className="max-w-[68ch] text-[15px] leading-relaxed whitespace-pre-line text-ink">{p.summary}</p>
+            </Section>
+          )}
+          {p.experience.length > 0 && (
+            <Section title="Experience">
+              <ul className="flex flex-col gap-5">
+                {p.experience.map((e, i) => (
+                  <li key={i} className="grid gap-1">
+                    <span className="font-medium">
+                      {e.title} <span className="text-soft">at {e.company}</span>
+                    </span>
+                    <span className="flex flex-wrap items-baseline gap-3 text-sm text-muted">
+                      {span(e.start, e.end) && <span className="font-mono text-xs">{span(e.start, e.end)}</span>}
+                      <SourceLink url={e.source_url} />
+                    </span>
+                    {e.description && <p className="max-w-[68ch] text-sm leading-relaxed text-soft">{e.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {p.education.length > 0 && (
+            <Section title="Education">
+              <ul className="flex flex-col gap-4">
+                {p.education.map((e, i) => (
+                  <li key={i} className="grid gap-1">
+                    <span className="font-medium">{e.school}</span>
+                    {e.degree && <span className="text-sm text-soft">{e.degree}</span>}
+                    <span className="flex flex-wrap items-baseline gap-3 text-sm text-muted">
+                      {span(e.start, e.end) && <span className="font-mono text-xs">{span(e.start, e.end)}</span>}
+                      <SourceLink url={e.source_url} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {p.projects.length > 0 && (
+            <Section title="Top projects">
+              <ul className="flex flex-col divide-y divide-line">
+                {p.projects.map((pr) => (
+                  <li key={pr.url} className="grid gap-1 py-3.5 first:pt-0 last:pb-0">
+                    <span className="flex flex-wrap items-baseline justify-between gap-3">
+                      <OutLink href={pr.url}>{pr.name}</OutLink>
+                      <span className="font-mono text-xs text-muted">
+                        {pr.stars} {pr.stars === 1 ? 'star' : 'stars'} · {month(pr.updated_at)}
+                      </span>
+                    </span>
+                    {pr.description && <p className="text-sm text-soft">{pr.description}</p>}
+                    {pr.languages.length > 0 && <span className="text-xs text-muted">{pr.languages.join(', ')}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-4">
+          {links.length > 0 && (
+            <Section title="Links">
+              <ul className="flex flex-col gap-2.5">
+                {links.map((l) => (
+                  <li key={l.label} className="flex items-baseline justify-between gap-3">
+                    <OutLink href={l.url}>{l.label}</OutLink>
+                    <span className="truncate font-mono text-xs text-muted">{hostOf(l.url)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {p.github && (
+            <Section title="GitHub">
+              <p className="font-mono text-sm text-ink">
+                {p.github.public_repos} repos · {p.github.followers} followers · {p.github.total_stars} stars
+              </p>
+              {p.github.top_languages.length > 0 && (
+                <ul className="mt-3 flex flex-wrap gap-1.5">
+                  {p.github.top_languages.map((l) => (
+                    <li key={l} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-soft">
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3">
+                <SourceLink url={p.github.url} />
+              </div>
+            </Section>
+          )}
+          {p.skills.length > 0 && (
+            <Section title="Skills">
+              <div className="flex flex-col gap-4">
+                {groupBySource(p.skills).map(([source, values]) => (
+                  <div key={source} className="grid gap-2">
+                    <ul className="flex flex-wrap gap-1.5">
+                      {values.map((v) => (
+                        <li key={v} className="rounded-full bg-white/8 px-2.5 py-1 text-sm text-ink">
+                          {v}
+                        </li>
+                      ))}
+                    </ul>
+                    <SourceLink url={source} />
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+          {p.other_links.length > 0 && (
+            <Section title="Coding profiles">
+              <ul className="flex flex-col gap-3">
+                {p.other_links.map((l) => (
+                  <li key={l.url} className="grid gap-1">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <OutLink href={l.url}>{PLATFORM[l.platform] ?? l.platform}</OutLink>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs ${l.confirmed_by === 'self-linked' ? 'bg-done/10 text-done' : 'bg-skip/10 text-skip'}`}
+                      >
+                        {confirmed(l)}
+                      </span>
+                    </span>
+                    <SourceLink url={l.source_url} />
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </div>
+      </div>
+
+      {p.sources.length > 0 && (
+        <Section title="Sources">
+          <ul className="grid gap-1.5 sm:grid-cols-2">
+            {p.sources.map((s) => (
+              <li key={s} className="truncate">
+                <a href={s} target="_blank" rel="noreferrer" className="font-mono text-xs text-muted hover:text-glow">
+                  {s.replace(/^https?:\/\/(www\.)?/, '')}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {p.notes.length > 0 && (
+        <Section title="Notes">
+          <ul className="flex flex-col gap-1.5 text-sm text-soft">
+            {p.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </article>
+  )
+}

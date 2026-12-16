@@ -5,7 +5,7 @@ import httpx
 import openai
 import pytest
 
-from app.llm import LLM, keep_known_urls, verbatim_or_none
+from app.llm import GROUP_RULES, LLM, keep_known_urls, verbatim_or_none
 from app.models import Candidate, LookupRequest, Profile
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
@@ -41,10 +41,14 @@ def test_keep_known_urls_drops_invented():
     assert out[0].id == "c1"
 
 
-def test_keep_known_urls_caps_at_five():
-    known = {f"https://github.com/p{i}" for i in range(8)}
-    out = keep_known_urls([cand(i, github_url=f"https://github.com/p{i}") for i in range(8)], known)
-    assert [c.id for c in out] == ["c1", "c2", "c3", "c4", "c5"]
+def test_keep_known_urls_caps_at_ten():
+    known = {f"https://github.com/p{i}" for i in range(12)}
+    out = keep_known_urls([cand(i, github_url=f"https://github.com/p{i}") for i in range(12)], known)
+    assert [c.id for c in out] == [f"c{i}" for i in range(1, 11)]
+
+
+def test_group_rules_ask_for_at_most_ten():
+    assert "at most 10" in GROUP_RULES
 
 
 def test_verbatim_email():

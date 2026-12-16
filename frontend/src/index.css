@@ -1,0 +1,154 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Host Grotesk';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/host-grotesk-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Host Grotesk';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/host-grotesk-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/jetbrains-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./assets/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: 'Host Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-night: #04050b;
+  --color-panel: #0a0f20;
+  --color-raised: #111833;
+  --color-line: rgb(170 190 255 / 0.1);
+  --color-line-strong: rgb(170 190 255 / 0.2);
+  --color-ink: #f2f4fb;
+  --color-soft: #c2cae0;
+  --color-muted: #8892b0;
+  --color-electric: #3b66ff;
+  --color-glow: #8aa6ff;
+  --color-done: #7ee2b8;
+  --color-skip: #f3c879;
+  --color-danger: #ff9a9a;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  color-scheme: dark;
+  scrollbar-color: #26305a var(--color-night);
+}
+
+body {
+  @apply bg-night font-sans text-ink antialiased;
+  caret-color: var(--color-glow);
+}
+
+::selection {
+  background: rgb(59 102 255 / 0.45);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-glow);
+  outline-offset: 3px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #26305a;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.glow-card {
+  background:
+    radial-gradient(70% 95% at 100% 70%, rgb(196 210 255 / 0.85) 0%, rgb(90 125 255 / 0.75) 22%, rgb(36 72 230 / 0.55) 42%, transparent 70%),
+    linear-gradient(118deg, #05081a 0%, #070d2b 45%, #0e2390 78%, #3c63ff 100%);
+}
+
+.glow-soft {
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgb(90 125 255 / 0.4) 0%, rgb(36 72 230 / 0.18) 45%, transparent 75%),
+    var(--color-panel);
+}
+
+.sweep {
+  background: linear-gradient(90deg, transparent, var(--color-glow), #ffffff, var(--color-glow), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: sweep 1.4s var(--ease-out-expo) infinite;
+}
+
+@keyframes sweep {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.enter {
+  animation: enter 0.6s var(--ease-out-expo) both;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0.4;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sweep {
+    animation: none;
+    background-size: 100% 100%;
+    opacity: 0.6;
+  }
+  .spin,
+  .enter {
+    animation: none;
+  }
+}

@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import type { Candidate } from '../types'
+import { ArrowRight, Search } from './icons'
+
+const fold = (s: string) =>
+  s
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+
+const haystack = (c: Candidate) => fold([c.name, c.headline, c.location].filter(Boolean).join(' '))
+
+const linksOf = (c: Candidate) =>
+  [c.linkedin_url && 'LinkedIn', c.github_url && 'GitHub', c.portfolio_url && 'Portfolio'].filter(Boolean) as string[]
+
+type Props = {
+  candidates: Candidate[]
+  onPick: (c: Candidate) => void
+  onRefine: () => void
+}
+
+export function CandidateList({ candidates, onPick, onRefine }: Props) {
+  const [query, setQuery] = useState('')
+
+  if (candidates.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-5 py-6">
+        <h2 className="text-2xl font-semibold tracking-tight">No one found. Add a company, college, city or a link.</h2>
+        <button
+          type="button"
+          onClick={onRefine}
+          className="inline-flex items-center gap-2 rounded-full bg-white py-2.5 pr-4 pl-5 font-medium text-night transition-transform duration-300 ease-out-expo hover:-translate-y-px"
+        >
+          Refine search
+          <ArrowRight />
+        </button>
+      </div>
+    )
+  }
+
+  const shown = candidates.filter((c) => haystack(c).includes(fold(query.trim())))
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {candidates.length === 1 ? '1 possible match' : `${candidates.length} possible matches`}
+          </h2>
+          <p className="mt-1 text-sm text-soft">Pick the right person to build their profile.</p>
+        </div>
+        <button
+          type="button"
+          onClick={onRefine}
+          className="rounded-full border border-white/20 px-4 py-2 text-sm font-medium text-soft transition-colors hover:border-white/40 hover:text-ink"
+        >
+          None of these, refine
+        </button>
+      </div>
+
+      {candidates.length > 1 && (
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            aria-label="Filter matches"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter by name, company or city"
+            className="w-full rounded-full border border-white/15 bg-night/60 py-2.5 pr-4 pl-11 text-[15px] text-ink placeholder:text-muted focus:border-glow focus:outline-none"
+          />
+        </div>
+      )}
+
+      <ul className="-mr-2 flex max-h-[min(60vh,560px)] flex-col gap-2 overflow-y-auto pr-2">
+        {shown.map((c) => (
+          <li key={c.id}>
+            <button
+              type="button"
+              onClick={() => onPick(c)}
+              className="group grid w-full gap-1.5 rounded-2xl border border-line bg-panel/80 px-5 py-4 text-left transition-[border-color,background-color,box-shadow] duration-300 ease-out-expo hover:border-glow/60 hover:bg-raised hover:shadow-[0_10px_40px_-12px_rgb(59_102_255/0.6)] focus-visible:border-glow"
+            >
+              <span className="flex items-baseline justify-between gap-4">
+                <span className="text-lg font-semibold">{c.name}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-muted transition-colors group-hover:text-glow">
+                  Build profile
+                  <ArrowRight className="transition-transform duration-300 ease-out-expo group-hover:translate-x-0.5" />
+                </span>
+              </span>
+              {(c.headline || c.location) && (
+                <span className="text-[15px] text-soft">{[c.headline, c.location].filter(Boolean).join(' · ')}</span>
+              )}
+              <span className="text-sm text-muted">{c.why}</span>
+              {linksOf(c).length > 0 && (
+                <span className="mt-1 flex flex-wrap gap-1.5">
+                  {linksOf(c).map((l) => (
+                    <span key={l} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-soft">
+                      {l}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown.length === 0 && <p className="text-sm text-soft">No match for “{query.trim()}”.</p>}
+    </div>
+  )
+}

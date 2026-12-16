@@ -20,7 +20,7 @@
 - Professional info only. The only extra link sites are: `leetcode.com` LeetCode, `hackerrank.com` HackerRank, `codeforces.com` Codeforces, `codechef.com` CodeChef, `kaggle.com` Kaggle, `stackoverflow.com` Stack Overflow. No social, design, writing or video sites, even if the person links them.
 - No invented facts: every profile item carries the URL (or `uploaded LinkedIn PDF`) it came from. Any URL in LLM output that was not in the LLM's input is dropped. Email and phone are kept only if the exact string appears in the person's own LinkedIn PDF, portfolio page or GitHub profile, and are never searched for elsewhere.
 - Extra links count only when confirmed: either linked from the person's own GitHub / portfolio / LinkedIn PDF (`self-linked`), or a search hit whose page shows the person's name plus at least one clue (company or college, city, GitHub username, portfolio host) (`search-match`). No same-username guessing.
-- Candidate list: at most 5. Top projects: at most 6, own repos only (no forks), sorted by stars descending, then last push descending.
+- Candidate list: at most 10 (raised from 5 on 2026-12-16 for the filterable list). Top projects: at most 6, own repos only (no forks), sorted by stars descending, then last push descending.
 - Exa calls per lookup: 1 at the candidate stage (`people`), 1 at the profile stage (coding-site domains). Nothing else spends Exa credits.
 - Nothing is stored: no database, no files written. An uploaded PDF lives in memory for its job only. Finished jobs are dropped 30 minutes after they finish.
 - LinkedIn PDF upload: `application/pdf`, at most 5 MB.
@@ -52,7 +52,7 @@ Budget: 4–5 days for the first version.
 ### Flow
 1. **Access code** screen (once per browser session), then the **form**: Name (required), Company or college, City, Role or keywords, GitHub link, LinkedIn link, Portfolio link, LinkedIn PDF upload (all optional).
 2. When the page opens, it pings `/api/health` and shows "Starting server…" until the backend answers (Render's free plan sleeps after 15 idle minutes and takes about a minute to wake).
-3. **Candidates:** up to 5 cards (name, headline, location, links found, one line on why it matches), plus a "None of these, refine" button that returns to the filled-in form. If the user gave a GitHub or LinkedIn link, the list is skipped.
+3. **Candidates:** up to 10 cards in a scrollable list with a filter box (name, headline, location, links found, one line on why it matches), plus a "None of these, refine" button that returns to the filled-in form. If the user gave a GitHub or LinkedIn link, the list is skipped.
 4. **Building:** live steps (Reading GitHub → Reading LinkedIn → Reading portfolio → Finding coding profiles → Writing summary), polled every 2 s.
 5. **Profile page:** header (name, headline, location, plus email and phone only if published on the person's own sources), summary, links, experience, education, skills, GitHub stats, top projects, coding-site links, sources, notes. Each item links its source. Empty sections are hidden. A **Download PDF** button produces a resume-style 1–2 page PDF with the sources at the end.
 

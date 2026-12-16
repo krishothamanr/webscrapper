@@ -1,0 +1,102 @@
+export type LookupRequest = {
+  name: string
+  company?: string | null
+  city?: string | null
+  role?: string | null
+  github_url?: string | null
+  linkedin_url?: string | null
+  portfolio_url?: string | null
+}
+
+export type Candidate = {
+  id: string
+  name: string
+  headline?: string | null
+  location?: string | null
+  linkedin_url?: string | null
+  github_url?: string | null
+  portfolio_url?: string | null
+  why: string
+  pinned: boolean
+}
+
+export type Sourced = { value: string; source_url: string }
+
+export type Experience = {
+  title: string
+  company: string
+  start: string | null
+  end: string | null
+  description: string | null
+  source_url: string
+}
+
+export type Education = {
+  school: string
+  degree: string | null
+  start: string | null
+  end: string | null
+  source_url: string
+}
+
+export type GitHubStats = {
+  username: string
+  url: string
+  public_repos: number
+  followers: number
+  total_stars: number
+  top_languages: string[]
+}
+
+export type Project = {
+  name: string
+  description: string | null
+  languages: string[]
+  stars: number
+  url: string
+  updated_at: string
+}
+
+export type OtherLink = {
+  platform: string
+  url: string
+  confirmed_by: 'self-linked' | 'search-match'
+  source_url: string
+}
+
+export type Profile = {
+  name: string
+  headline: Sourced | null
+  location: Sourced | null
+  email: Sourced | null
+  phone: Sourced | null
+  summary: string | null
+  linkedin_url: string | null
+  github_url: string | null
+  portfolio_url: string | null
+  experience: Experience[]
+  education: Education[]
+  skills: Sourced[]
+  github: GitHubStats | null
+  projects: Project[]
+  other_links: OtherLink[]
+  sources: string[]
+  notes: string[]
+}
+
+export type StepKey = 'github' | 'linkedin' | 'portfolio' | 'links' | 'summary'
+
+export type Step = {
+  key: StepKey
+  label: string
+  state: 'pending' | 'running' | 'done' | 'skipped'
+  note: string | null
+}
+
+export type Job = {
+  id: string
+  status: 'running' | 'done' | 'error'
+  steps: Step[]
+  profile?: Profile | null
+  error?: string | null
+}
