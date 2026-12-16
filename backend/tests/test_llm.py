@@ -1,0 +1,109 @@
+import json
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+
+from app.llm import LLM, keep_known_urls, verbatim_or_none
+from app.models import Candidate, LookupRequest, Profile
+from app.sources.errors import SourceLimitError, SourceUnavailable
+from app.sources.exa import SearchHit
+
+
+class FakeClient:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
+
+
+def cand(i, **urls):
+    return Candidate(id=f"x{i}", name=f"P{i}", why="match", **urls)
+
+
+def test_keep_known_urls_drops_invented():
+    known = {"https://linkedin.com/in/ada"}
+    out = keep_known_urls(
+        [cand(1, github_url="https://github.com/fake", linkedin_url="https://www.linkedin.com/in/ada/"), cand(2, github_url="https://github.com/ghost")],
+        known,
+    )
+    assert len(out) == 1
+    assert out[0].github_url is None
+    assert out[0].linkedin_url == "https://www.linkedin.com/in/ada/"
+    assert out[0].id == "c1"
+
+
+def test_keep_known_urls_caps_at_five():
+    known = {f"https://github.com/p{i}" for i in range(8)}
+    out = keep_known_urls([cand(i, github_url=f"https://github.com/p{i}") for i in range(8)], known)
+    assert [c.id for c in out] == ["c1", "c2", "c3", "c4", "c5"]
+
+
+def test_verbatim_email():
+    assert verbatim_or_none("ada@x.dev", "Mail: ADA@X.DEV") == "ada@x.dev"
+    assert verbatim_or_none("ada@x.dev", "no mail here") is None
+    assert verbatim_or_none(None, "ada@x.dev") is None
+
+
+def test_verbatim_phone():
+    assert verbatim_or_none("+91 98765 43210", "Call 9876543210") == "+91 98765 43210"
+    assert verbatim_or_none("+91 98765 43210", "Call 98765 00000 or 2019-2021") is None
+    assert verbatim_or_none("12", "12") is None
+
+
+def test_extract_linkedin_parses():
+    reply = json.dumps({"headline": "Engineer", "location": None, "email": None, "phone": None, "website": None,
+                        "experience": [{"title": "SE", "company": "Infosys", "start": "2020", "end": None, "description": None}],
+                        "education": [], "skills": ["Python"]})
+    client = FakeClient(reply)
+    facts = LLM(client, "m").extract_linkedin("text")
+    assert facts.experience[0].company == "Infosys"
+    assert client.calls[0]["model"] == "m"
+    assert client.calls[0]["temperature"] == 0
+    assert client.calls[0]["response_format"]["type"] == "json_schema"
+
+
+def test_extract_retries_once_then_raises():
+    client = FakeClient("not json", "{}")
+    with pytest.raises(SourceUnavailable) as e:
+        LLM(client, "m").extract_portfolio("text")
+    assert e.value.service == "LLM"
+    assert len(client.calls) == 2
+
+
+def test_extract_retry_recovers():
+    client = FakeClient("not json", json.dumps({"headline": None, "email": None, "phone": None, "skills": ["Go"]}))
+    assert LLM(client, "m").extract_portfolio("text").skills == ["Go"]
+
+
+def test_rate_limit_maps_to_source_limit():
+    err = openai.RateLimitError("slow down", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None)
+    with pytest.raises(SourceLimitError) as e:
+        LLM(FakeClient(err), "m").write_summary(Profile(name="Ada"))
+    assert e.value.service == "LLM"
+
+
+def test_api_error_maps_to_unavailable():
+    err = openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
+    with pytest.raises(SourceUnavailable):
+        LLM(FakeClient(err), "m").extract_linkedin("text")
+
+
+def test_group_candidates_returns_candidates_and_sends_hits():
+    reply = json.dumps({"candidates": [{"id": "1", "name": "Ada", "linkedin_url": "https://linkedin.com/in/ada", "why": "Works at Infosys"}]})
+    client = FakeClient(reply)
+    out = LLM(client, "m").group_candidates(LookupRequest(name="Ada", company="Infosys"), [SearchHit("https://linkedin.com/in/ada", "Ada", "Infosys")], [])
+    assert out[0].name == "Ada"
+    assert "https://linkedin.com/in/ada" in client.calls[0]["messages"][-1]["content"]
+
+
+def test_write_summary_returns_text():
+    assert LLM(FakeClient("  Ada builds things.  "), "m").write_summary(Profile(name="Ada")) == "Ada builds things."
