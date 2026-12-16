@@ -26,13 +26,22 @@ def test_people_request_shape():
     assert str(req.url) == "https://api.exa.ai/search"
     assert req.method == "POST"
     assert req.headers["x-api-key"] == "k"
-    assert json.loads(req.content) == {"query": "Ada Lovelace Infosys", "category": "people", "numResults": 10, "contents": {"text": {"maxCharacters": 1500}}}
+    body = json.loads(req.content)
+    assert body["query"] == "Ada Lovelace Infosys"
+    assert body["category"] == "people"
+    assert body["contents"] == {"text": {"maxCharacters": 1500}}
+    assert "LinkedIn" in body["objective"]
+    assert "numResults" not in body
 
 
 def test_on_domains_request_shape():
     exa, seen = capture()
-    exa.on_domains("Ada", ["leetcode.com", "kaggle.com"], 5)
-    assert json.loads(seen[0].content) == {"query": "Ada", "includeDomains": ["leetcode.com", "kaggle.com"], "numResults": 5, "contents": {"text": {"maxCharacters": 1500}}}
+    exa.on_domains("Ada", ["leetcode.com", "kaggle.com"])
+    body = json.loads(seen[0].content)
+    assert body["includeDomains"] == ["leetcode.com", "kaggle.com"]
+    assert body["contents"] == {"text": {"maxCharacters": 1500}}
+    assert "profile" in body["objective"]
+    assert "numResults" not in body and "category" not in body
 
 
 def test_parses_results():

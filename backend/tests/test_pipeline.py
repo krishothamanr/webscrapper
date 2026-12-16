@@ -23,12 +23,12 @@ class FakeExa:
     def __init__(self, people=(), domains=(), error=None):
         self._people, self._domains, self.error = list(people), list(domains), error
 
-    def people(self, query, limit=10):
+    def people(self, query):
         if self.error:
             raise self.error
         return self._people
 
-    def on_domains(self, query, domains, limit=10):
+    def on_domains(self, query, domains):
         if self.error:
             raise self.error
         return self._domains

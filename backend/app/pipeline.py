@@ -149,7 +149,7 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
             portfolio_host=host_of(p.portfolio_url) if p.portfolio_url else None,
         )
         query = " ".join(x for x in (c.name, req.company, req.city) if x)
-        for hit in s.exa.on_domains(query, list(ALLOWED_PLATFORMS), 10):
+        for hit in s.exa.on_domains(query, list(ALLOWED_PLATFORMS)):
             name = platform_of(hit.url)
             if name and name not in found and search_hit_matches(clues, hit.title, hit.text):
                 found[name] = OtherLink(platform=name, url=normalize_url(hit.url), confirmed_by="search-match", source_url=hit.url)
