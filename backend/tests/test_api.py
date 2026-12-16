@@ -1,0 +1,155 @@
+import json
+import threading
+import time
+
+import pytest
+
+import app.main as main
+from app.jobs import JobStore
+from app.models import Profile
+from app.sources.errors import SourceLimitError
+from tests.test_pipeline import FakeExa, FakeGitHub, FakeLLM, sources
+
+H = {"x-access-code": "letmein"}
+REQ = {"name": "Ada Lovelace", "github_url": "https://github.com/ada"}
+CAND = {"id": "c1", "name": "Ada Lovelace", "github_url": "https://github.com/ada", "why": "Link you provided", "pinned": True}
+
+
+@pytest.fixture
+def client(make_client):
+    c = make_client(access_code="letmein")
+    main.app.dependency_overrides[main.get_sources] = lambda: sources(llm=FakeLLM())
+    main.app.dependency_overrides[main.get_jobs] = lambda: store
+    return c
+
+
+store = None
+
+
+@pytest.fixture(autouse=True)
+def fresh_store():
+    global store
+    store = JobStore()
+    yield
+    store.pool.shutdown(wait=True, cancel_futures=True)
+
+
+def post_profile(client, pdf=None, headers=H):
+    files = {"linkedin_pdf": pdf} if pdf else None
+    return client.post("/api/profiles", data={"request": json.dumps(REQ), "candidate": json.dumps(CAND)}, files=files, headers=headers)
+
+
+def wait(client, job_id):
+    for _ in range(100):
+        job = client.get(f"/api/profiles/{job_id}", headers=H).json()
+        if job["status"] != "running":
+            return job
+        time.sleep(0.02)
+    raise AssertionError("job never finished")
+
+
+def test_candidates_returns_list(client):
+    r = client.post("/api/candidates", json=REQ, headers=H)
+    assert r.status_code == 200
+    assert r.json()["candidates"][0]["pinned"] is True
+
+
+def test_candidates_requires_code(client):
+    assert client.post("/api/candidates", json=REQ).status_code == 401
+
+
+def test_candidates_validates_name(client):
+    assert client.post("/api/candidates", json={"name": ""}, headers=H).status_code == 422
+
+
+def test_candidates_limit_returns_429(client):
+    main.app.dependency_overrides[main.get_sources] = lambda: sources(exa=FakeExa(error=SourceLimitError("Exa")), github=FakeGitHub(error=SourceLimitError("GitHub")))
+    r = client.post("/api/candidates", json={"name": "Ada Lovelace"}, headers=H)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Exa free limit reached. Try again later."
+
+
+def test_profile_job_completes(client):
+    r = post_profile(client)
+    assert r.status_code == 202
+    job = wait(client, r.json()["job_id"])
+    assert job["status"] == "done"
+    assert job["profile"]["name"] == "Ada Lovelace"
+    assert [s["key"] for s in job["steps"]] == ["github", "linkedin", "portfolio", "links", "summary"]
+    assert all(s["state"] in ("done", "skipped") for s in job["steps"])
+
+
+def test_profiles_requires_code(client):
+    assert post_profile(client, headers={}).status_code == 401
+
+
+def test_profiles_rejects_non_pdf(client):
+    r = post_profile(client, pdf=("cv.txt", b"hello", "text/plain"))
+    assert r.status_code == 400
+    assert r.json()["detail"] == "LinkedIn upload must be a PDF"
+
+
+def test_profiles_rejects_large_pdf(client):
+    r = post_profile(client, pdf=("cv.pdf", b"%" * (5 * 1024 * 1024 + 1), "application/pdf"))
+    assert r.status_code == 413
+    assert r.json()["detail"] == "PDF must be 5 MB or smaller"
+
+
+def test_profiles_rejects_bad_candidate_json(client):
+    r = client.post("/api/profiles", data={"request": json.dumps(REQ), "candidate": "{oops"}, headers=H)
+    assert r.status_code == 422
+
+
+def test_third_job_gets_429(client, monkeypatch):
+    gate = threading.Event()
+
+    def blocked(c, req, pdf, s, on_step):
+        gate.wait(5)
+        return Profile(name=c.name)
+
+    monkeypatch.setattr(main, "build_profile", blocked)
+    assert post_profile(client).status_code == 202
+    assert post_profile(client).status_code == 202
+    r = post_profile(client)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Busy — try again in a minute"
+    gate.set()
+
+
+def test_unknown_job_404(client):
+    assert client.get("/api/profiles/nope", headers=H).status_code == 404
+
+
+def test_job_error_message_is_generic(client, monkeypatch):
+    def explode(*a):
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(main, "build_profile", explode)
+    job = wait(client, post_profile(client).json()["job_id"])
+    assert job["status"] == "error"
+    assert job["error"] == "Something went wrong building this profile. Try again."
+    assert "secret" not in json.dumps(job)
+
+
+def test_finished_jobs_expire():
+    s = JobStore(ttl_seconds=0)
+    first = s.start(lambda on_step: Profile(name="A"))
+    for _ in range(100):
+        if s.get(first).status == "done":
+            break
+        time.sleep(0.01)
+    time.sleep(0.01)
+    s.start(lambda on_step: Profile(name="B"))
+    assert s.get(first) is None
+    s.pool.shutdown(wait=True)
+
+
+def test_sources_build_without_keys(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setattr(main, "get_settings", lambda: Settings(_env_file=None))
+    main.get_sources.cache_clear()
+    try:
+        assert main.get_sources().llm is not None
+    finally:
+        main.get_sources.cache_clear()
