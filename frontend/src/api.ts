@@ -74,6 +74,12 @@ export function startProfile(req: LookupRequest, c: Candidate, pdf: File | null)
   return call<{ job_id: string }>('/api/profiles', { method: 'POST', body: form }).then((r) => r.job_id)
 }
 
+export function startDocument(pdf: File) {
+  const form = new FormData()
+  form.set('document', pdf)
+  return call<{ job_id: string }>('/api/documents', { method: 'POST', body: form }).then((r) => r.job_id)
+}
+
 export async function pollProfile(jobId: string, onUpdate: (j: Job) => void) {
   for (;;) {
     const job = await call<Job>(`/api/profiles/${encodeURIComponent(jobId)}`)

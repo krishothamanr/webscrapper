@@ -86,7 +86,7 @@ def test_profiles_requires_code(client):
 def test_profiles_rejects_non_pdf(client):
     r = post_profile(client, pdf=("cv.txt", b"hello", "text/plain"))
     assert r.status_code == 400
-    assert r.json()["detail"] == "LinkedIn upload must be a PDF"
+    assert r.json()["detail"] == "Upload must be a PDF"
 
 
 def test_profiles_rejects_large_pdf(client):
@@ -170,3 +170,23 @@ def test_parse_without_name_is_422(client):
     r = client.post("/api/parse", json={"text": "someone at zoho"}, headers=H)
     assert r.status_code == 422
     assert "name" in r.json()["detail"]
+
+
+def test_document_upload_builds_profile_without_search(client):
+    from tests.test_linkedin_pdf import make_pdf
+    pdf = make_pdf("Ada Lovelace. linkedin.com/in/ada github.com/ada Experience Software Engineer at Infosys")
+    r = client.post("/api/documents", files={"document": ("cv.pdf", pdf, "application/pdf")}, headers=H)
+    assert r.status_code == 202
+    job = wait(client, r.json()["job_id"])
+    assert job["status"] == "done" and job["profile"]["linkedin_url"] == "https://linkedin.com/in/ada"
+
+
+def test_document_upload_rejects_unreadable_pdf(client):
+    from tests.test_linkedin_pdf import make_pdf
+    r = client.post("/api/documents", files={"document": ("cv.pdf", make_pdf(), "application/pdf")}, headers=H)
+    assert r.status_code == 400 and "Search by name instead" in r.json()["detail"]
+
+
+def test_document_upload_needs_access_code(client):
+    r = client.post("/api/documents", files={"document": ("cv.pdf", b"%PDF", "application/pdf")})
+    assert r.status_code == 401

@@ -5,7 +5,7 @@ const MAX_PDF = 5 * 1024 * 1024
 
 const pdfProblem = (file: File | null) => {
   if (!file) return null
-  if (file.type !== 'application/pdf') return 'LinkedIn upload must be a PDF'
+  if (file.type !== 'application/pdf') return 'Upload must be a PDF'
   if (file.size > MAX_PDF) return 'PDF must be 5 MB or smaller'
   return null
 }
@@ -23,7 +23,7 @@ export function SearchForm({ initial, initialPdf, busy, onSubmit }: Props) {
   const [pdf, setPdf] = useState<File | null>(initialPdf)
   const fileInput = useRef<HTMLInputElement>(null)
   const problem = pdfProblem(pdf)
-  const ready = text.trim().length >= 2 && !problem && !busy
+  const ready = (text.trim().length >= 2 || pdf !== null) && !problem && !busy
 
   function send() {
     if (ready) onSubmit(text.trim(), pdf)
@@ -59,12 +59,12 @@ export function SearchForm({ initial, initialPdf, busy, onSubmit }: Props) {
           <div className="flex min-w-0 items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm text-soft transition-colors hover:bg-white/8 hover:text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-glow">
               <Paperclip />
-              <span className="hidden sm:inline">LinkedIn PDF</span>
+              <span className="hidden sm:inline">Resume or LinkedIn PDF</span>
               <input
                 ref={fileInput}
                 type="file"
                 accept="application/pdf"
-                aria-label="Attach LinkedIn PDF"
+                aria-label="Attach resume or LinkedIn PDF"
                 aria-describedby={problem ? `${id}-pdf-error` : `${id}-pdf-hint`}
                 onChange={(e) => setPdf(e.target.files?.[0] ?? null)}
                 className="sr-only"
@@ -103,8 +103,11 @@ export function SearchForm({ initial, initialPdf, busy, onSubmit }: Props) {
         </p>
       ) : (
         <p id={`${id}-pdf-hint`} className="mt-2.5 px-2 text-xs text-muted">
-          Name first, then anything you know: college, company, city, links. Attach their LinkedIn PDF (profile → More →
-          Save to PDF) for a fuller profile.
+          {pdf
+            ? text.trim()
+              ? 'Using the PDF, so the typed text is ignored.'
+              : 'We read the PDF and build the profile straight away, no search needed.'
+            : 'Name first, then anything you know: college, company, city, links. Or attach their resume or LinkedIn PDF (profile → More → Save to PDF) to skip the search.'}
         </p>
       )}
     </form>

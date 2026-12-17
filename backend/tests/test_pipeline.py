@@ -6,7 +6,7 @@ from fpdf import FPDF
 
 from app.llm import EducationFact, ExperienceFact, LinkedInFacts, PortfolioFacts
 from app.models import Analysis, Candidate, LookupRequest, Point
-from app.pipeline import Sources, build_profile, find_candidates
+from app.pipeline import Sources, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
@@ -72,7 +72,7 @@ class FakeLLM:
         self.groups = list(groups)
         self.parsed = parsed
         self.portfolio = portfolio or PortfolioFacts(headline=None, email=None, phone=None, skills=[])
-        self.linkedin = linkedin or LinkedInFacts(headline=None, location=None, email=None, phone=None, website=None, experience=[], education=[], skills=[])
+        self.linkedin = linkedin or LinkedInFacts(name=None, headline=None, location=None, email=None, phone=None, website=None, experience=[], education=[], skills=[])
 
     def parse_query(self, text):
         return self.parsed
@@ -95,7 +95,7 @@ ANALYSIS = Analysis(
     strengths=[Point(text="Python", evidence="Main language in repos", source_url="https://github.com/ada")],
     gaps=[], unclear=[], pitch_areas=["Cloud"],
 )
-THIN = "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
+THIN = "Not enough data to judge strengths and gaps. Search again with their resume or LinkedIn PDF attached."
 
 
 def sources(exa=None, github=None, pages=None, llm=None):
@@ -159,6 +159,7 @@ def test_find_candidates_all_sources_down_raises():
 def test_build_profile_full():
     readme = "LeetCode https://leetcode.com/u/ada and https://x.com/ada"
     li = LinkedInFacts(
+        name=None,
         headline="Software Engineer", location="Chennai", email="ada@x.dev", phone=None, website=None,
         experience=[ExperienceFact(title="SE", company="Infosys", start="2020", end=None, description=None)],
         education=[EducationFact(school="Anna University", degree="BE", start=None, end="2019")],
@@ -194,7 +195,7 @@ def test_build_profile_minimal():
     c = Candidate(id="c1", name="Ada", why="x")
     p, steps = run(c, LookupRequest(name="Ada"), sources())
     assert p.github is None
-    for note in ["No GitHub account found. Upload their LinkedIn PDF to check for a linked GitHub.", "No LinkedIn profile found", "No portfolio found"]:
+    for note in ["No GitHub account found. Search again with their resume or LinkedIn PDF attached to check for a linked GitHub.", "No LinkedIn profile found", "No portfolio found"]:
         assert note in p.notes
     assert p.summary == "Summary."
     assert p.analysis is None and THIN in p.notes
@@ -204,7 +205,7 @@ def test_build_profile_minimal():
 def test_build_profile_headline_only_without_pdf():
     p, steps = run(ADA, REQ, sources(github=FakeGitHub(user=None)))
     assert p.headline.value == "SE at Infosys" and p.headline.source_url == "https://linkedin.com/in/ada"
-    assert "Headline only. Upload the LinkedIn PDF for full history." in p.notes
+    assert "Headline only. Search again with their resume or LinkedIn PDF attached for full history." in p.notes
 
 
 def test_build_profile_unreadable_pdf():
@@ -238,7 +239,7 @@ def test_portfolio_never_reads_linkedin_or_github():
 
 
 def test_email_only_from_own_sources():
-    li = LinkedInFacts(headline=None, location=None, email="ghost@x.dev", phone="+91 99999 88888", website=None, experience=[], education=[], skills=[])
+    li = LinkedInFacts(name=None, headline=None, location=None, email="ghost@x.dev", phone="+91 99999 88888", website=None, experience=[], education=[], skills=[])
     pdf = make_pdf("Experience Software Engineer at Infosys since 2020, Chennai, India.")
     p, _ = run(ADA, REQ, sources(llm=FakeLLM(linkedin=li)), pdf)
     assert p.email is None
@@ -317,7 +318,7 @@ def test_name_and_city_alone_never_confirm():
     assert p.github is None and p.github_url is None
     assert p.possible_github[0].username == "ada"
     assert {"name", "city"} <= set(p.possible_github[0].clues)
-    assert "No GitHub account found. Upload their LinkedIn PDF to check for a linked GitHub." in p.notes
+    assert "No GitHub account found. Search again with their resume or LinkedIn PDF attached to check for a linked GitHub." in p.notes
 
 
 def test_dharshan_empty_lookalike_is_not_confirmed_or_shown():
@@ -485,3 +486,33 @@ def test_failed_email_search_does_not_stop_github_step():
             raise SourceUnavailable("GitHub", "HTTP 422")
     p, _ = run(ADA, REQ, sources(github=Flaky()), make_pdf("Contact ada@x.dev Experience Software Engineer"))
     assert p.github.username == "ada"
+
+
+RESUME = "Ada Lovelace\nada@x.dev | linkedin.com/in/ada | github.com/ada\nExperience Software Engineer at Infosys"
+
+
+def test_candidate_from_document_takes_their_linkedin():
+    c, req = candidate_from_document(RESUME)
+    assert c.linkedin_url == "https://linkedin.com/in/ada" and req.linkedin_url == c.linkedin_url
+    assert c.pinned and c.github_url is None
+
+
+def test_document_mode_reads_pdf_first_and_trusts_its_github():
+    li = LinkedInFacts(name="Ada Lovelace", headline="SE", location=None, email=None, phone=None, website=None, experience=[], education=[], skills=["Python"])
+    gh = FakeGitHub(social={})
+    c, req = candidate_from_document(RESUME)
+    steps = []
+    p = build_profile(c, req, make_pdf(RESUME), sources(github=gh, llm=FakeLLM(linkedin=li)), steps.append, from_document=True)
+    assert [st.key for st in steps if st.state != "running"][:2] == ["linkedin", "github"]
+    assert p.name == "Ada Lovelace"
+    assert p.github.username == "ada" and p.github.confirmed_by == "self-linked"
+
+
+def test_document_mode_never_name_searches_with_placeholder():
+    class NoSearch(FakeGitHub):
+        def search_users(self, name):
+            raise AssertionError(name)
+    llm = FakeLLM()
+    c, req = candidate_from_document("Some resume text without links " * 3)
+    p = build_profile(c, req, make_pdf("Some resume text without links " * 3), sources(github=NoSearch(users={}, social={}), llm=llm), lambda st: None, from_document=True)
+    assert p.github is None and "Couldn't find their name in the PDF" in p.notes

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ApiError, AuthError, checkCode, findCandidates, pollProfile, startProfile, wake } from './api'
+import { ApiError, AuthError, checkCode, findCandidates, pollProfile, startDocument, startProfile, wake } from './api'
 import type { Candidate, Job } from './types'
 
 const json = (status: number, body: unknown) =>
@@ -70,6 +70,16 @@ describe('startProfile', () => {
     expect(JSON.parse(form.get('request') as string)).toEqual({ name: 'Ada Lovelace' })
     expect(JSON.parse(form.get('candidate') as string)).toEqual(candidate)
     expect((form.get('linkedin_pdf') as File).name).toBe('cv.pdf')
+  })
+})
+
+describe('startDocument', () => {
+  test('posts the pdf to the documents endpoint', async () => {
+    fetchMock.mockResolvedValue(json(202, { job_id: 'j2' }))
+    const pdf = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' })
+    expect(await startDocument(pdf)).toBe('j2')
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/documents$/)
+    expect(((fetchMock.mock.calls[0][1] as RequestInit).body as FormData).get('document')).toBeTruthy()
   })
 })
 

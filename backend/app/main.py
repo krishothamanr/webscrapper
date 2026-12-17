@@ -1,4 +1,5 @@
 import hmac
+import logging
 from functools import lru_cache
 from typing import Annotated
 
@@ -12,10 +13,11 @@ from app.config import Settings, get_settings
 from app.jobs import BusyError, JobStore
 from app.llm import LLM
 from app.models import Candidate, CandidatesResponse, Job, LookupRequest, SearchText
-from app.pipeline import Sources, build_profile, find_candidates
+from app.pipeline import Sources, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
 from app.sources.github import GitHubClient
+from app.sources.linkedin_pdf import pdf_text
 from app.sources.reader import read_page
 
 MAX_PDF = 5 * 1024 * 1024
@@ -73,6 +75,7 @@ def source_limit(_: Request, e: SourceLimitError):
 
 @app.exception_handler(SourceUnavailable)
 def source_unavailable(_: Request, e: SourceUnavailable):
+    logging.getLogger("uvicorn.error").warning("%s", e)
     return JSONResponse({"detail": f"{e.service} unavailable right now. Try again later."}, status_code=503)
 
 
@@ -102,15 +105,31 @@ def start_profile(
         cand = Candidate.model_validate_json(candidate)
     except ValidationError as e:
         raise HTTPException(422, e.errors(include_url=False, include_context=False, include_input=False))
-    pdf = None
-    if linkedin_pdf:
-        if linkedin_pdf.content_type != "application/pdf":
-            raise HTTPException(400, "LinkedIn upload must be a PDF")
-        pdf = linkedin_pdf.file.read(MAX_PDF + 1)
-        if len(pdf) > MAX_PDF:
-            raise HTTPException(413, "PDF must be 5 MB or smaller")
+    pdf = _read_pdf(linkedin_pdf) if linkedin_pdf else None
+    return _start(store, lambda on_step: build_profile(cand, req, pdf, s, on_step))
+
+
+@app.post("/api/documents", status_code=202, dependencies=[Access])
+def start_document(s: SourcesDep, store: JobsDep, document: Annotated[UploadFile, File()]):
+    pdf = _read_pdf(document)
+    if not (text := pdf_text(pdf)):
+        raise HTTPException(400, "Couldn't read text from this PDF. Search by name instead.")
+    cand, req = candidate_from_document(text)
+    return _start(store, lambda on_step: build_profile(cand, req, pdf, s, on_step, from_document=True))
+
+
+def _read_pdf(upload: UploadFile) -> bytes:
+    if upload.content_type != "application/pdf":
+        raise HTTPException(400, "Upload must be a PDF")
+    pdf = upload.file.read(MAX_PDF + 1)
+    if len(pdf) > MAX_PDF:
+        raise HTTPException(413, "PDF must be 5 MB or smaller")
+    return pdf
+
+
+def _start(store: JobStore, work) -> dict:
     try:
-        return {"job_id": store.start(lambda on_step: build_profile(cand, req, pdf, s, on_step))}
+        return {"job_id": store.start(work)}
     except BusyError:
         raise HTTPException(429, "Busy — try again in a minute")
 

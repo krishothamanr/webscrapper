@@ -13,10 +13,6 @@ export type Candidate = {
   name: string
   headline?: string | null
   location?: string | null
-  role?: string | null
-  company?: string | null
-  education?: string | null
-  about?: string | null
   linkedin_url?: string | null
   github_url?: string | null
   portfolio_url?: string | null

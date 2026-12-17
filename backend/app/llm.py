@@ -23,8 +23,6 @@ GROUP_RULES = (
     "when that result's text contains that GitHub URL, or the GitHub user's blog or bio contains that result's URL. "
     "Every other GitHub user is its own row with only `github_url` set. "
     "Rank people by how well they match the given details, return at most 10, and copy URLs exactly as given. "
-    "`role` is their current job title and `company` their current employer or college; `education` is their degree and "
-    "college in a few words; `about` is up to 2 short sentences from their About section, in their words. "
     "`why` is one short sentence citing the matching detail. `id` can be any string."
 )
 
@@ -45,6 +43,7 @@ class EducationFact(BaseModel):
 
 
 class LinkedInFacts(BaseModel):
+    name: str | None
     headline: str | None
     location: str | None
     email: str | None
@@ -206,7 +205,7 @@ class LLM:
         return self._ask(CandidateList, RULES + GROUP_RULES, json.dumps(payload)).candidates
 
     def extract_linkedin(self, text: str) -> LinkedInFacts:
-        return self._ask(LinkedInFacts, RULES + " The text is a LinkedIn profile PDF export.", text[:MAX_TEXT])
+        return self._ask(LinkedInFacts, RULES + " The text is a LinkedIn profile PDF export or a resume. `name` is the person's full name.", text[:MAX_TEXT])
 
     def extract_portfolio(self, text: str) -> PortfolioFacts:
         return self._ask(PortfolioFacts, RULES + " The text is the person's own portfolio website.", text[:MAX_TEXT])

@@ -25,10 +25,6 @@ class Candidate(BaseModel):
     name: Text
     headline: OptText = None
     location: OptText = None
-    role: OptText = None
-    company: OptText = None
-    education: OptText = None
-    about: OptText = None
     linkedin_url: OptText = None
     github_url: OptText = None
     portfolio_url: OptText = None

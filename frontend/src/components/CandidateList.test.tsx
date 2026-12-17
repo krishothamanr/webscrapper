@@ -58,14 +58,9 @@ describe('CandidateList', () => {
     expect(card.textContent).toMatch(/GitHub.*LinkedIn/)
   })
 
-  test('card shows role, education, about and GitHub status', () => {
-    const rich = { ...ada, role: 'SEO Analyst', company: 'HCL GUVI', education: 'BTech CSE, SRM', about: 'I grow organic traffic.' }
-    render(<CandidateList candidates={[rich, jose]} onPick={() => {}} onRefine={() => {}} />)
-    const card = screen.getByRole('button', { name: /lovelace/i })
-    expect(card.textContent).toContain('SEO Analyst at HCL GUVI · London')
-    expect(card.textContent).toContain('BTech CSE, SRM')
-    expect(card.textContent).toContain('I grow organic traffic.')
-    expect(card.textContent).toContain('No GitHub yet')
+  test('card without a GitHub link says so', () => {
+    render(<CandidateList candidates={[ada]} onPick={() => {}} onRefine={() => {}} />)
+    expect(screen.getByRole('button', { name: /lovelace/i }).textContent).toContain('No GitHub yet')
   })
 
   test('card with a GitHub link says so', () => {

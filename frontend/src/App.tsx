@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AuthError, findCandidates, parseQuery, pollProfile, startProfile, wake } from './api'
+import { AuthError, findCandidates, parseQuery, pollProfile, startDocument, startProfile, wake } from './api'
 import { AccessGate } from './components/AccessGate'
 import { CandidateList } from './components/CandidateList'
 import { Mark } from './components/icons'
@@ -13,6 +13,8 @@ import type { Candidate, Job, LookupRequest } from './types'
 
 type Screen = 'gate' | 'form' | 'candidates' | 'building' | 'profile'
 type Stage = 'reading' | 'searching' | null
+
+const FROM_PDF: Candidate = { id: 'document', name: 'Reading the PDF', why: 'From the uploaded PDF', pinned: true }
 
 
 const LINKS = { github_url: 'GitHub link', linkedin_url: 'LinkedIn link', portfolio_url: 'Portfolio link' } as const
@@ -48,6 +50,8 @@ export default function App() {
   const [stage, setStage] = useState<Stage>(null)
   const [error, setError] = useState<string | null>(null)
   const run = useRef(0)
+  const retry = useRef<() => void>(() => {})
+  const hasResults = candidates.length > 0
 
   const boot = useCallback(() => {
     setServer('ready')
@@ -65,11 +69,11 @@ export default function App() {
       if (e.key !== 'Backspace' || e.altKey || e.ctrlKey || e.metaKey) return
       if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return
       e.preventDefault()
-      setScreen('candidates')
+      setScreen(hasResults ? 'candidates' : 'form')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [screen])
+  }, [screen, hasResults])
 
   function fail(e: unknown, back: Screen) {
     if (e instanceof AuthError) {
@@ -81,14 +85,15 @@ export default function App() {
     setScreen(back)
   }
 
-  async function build(c: Candidate, request: LookupRequest, file: File | null) {
+  async function build(c: Candidate, start: () => Promise<string>) {
     const mine = ++run.current
+    retry.current = () => void build(c, start)
     setChosen(c)
     setJob(null)
     setError(null)
     setScreen('building')
     try {
-      const id = await startProfile(request, c, file)
+      const id = await start()
       const final = await pollProfile(id, (j) => mine === run.current && setJob(j))
       if (mine !== run.current) return
       if (final.status === 'done' && final.profile) setScreen('profile')
@@ -102,6 +107,11 @@ export default function App() {
     setText(typed)
     setPdf(file)
     setError(null)
+    if (file) {
+      setCandidates([])
+      void build(FROM_PDF, () => startDocument(file))
+      return
+    }
     setStage('reading')
     try {
       const request = await parseQuery(typed)
@@ -109,7 +119,7 @@ export default function App() {
       setStage('searching')
       const found = await findCandidates(request)
       setCandidates(found)
-      if (shouldAutoBuild(found)) void build(found[0], request, file)
+      if (shouldAutoBuild(found)) void build(found[0], () => startProfile(request, found[0], null))
       else setScreen('candidates')
     } catch (e) {
       fail(e, 'form')
@@ -192,7 +202,7 @@ export default function App() {
 
         {screen === 'candidates' && (
           <section className="glow-soft enter rounded-[28px] border border-line px-6 py-8 sm:px-10">
-            <CandidateList candidates={candidates} onPick={(c) => void build(c, req, pdf)} onRefine={refine} />
+            <CandidateList candidates={candidates} onPick={(c) => void build(c, () => startProfile(req, c, null))} onRefine={refine} />
           </section>
         )}
 
@@ -218,7 +228,7 @@ export default function App() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => chosen && void build(chosen, req, pdf)}
+                    onClick={() => retry.current()}
                     className="rounded-full bg-white px-4 py-2 text-sm font-medium text-night"
                   >
                     Try again
@@ -238,13 +248,15 @@ export default function App() {
             profile={job.profile}
             onNewSearch={startOver}
             actions={
-              <button
-                type="button"
-                onClick={() => setScreen('candidates')}
-                className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
-              >
-                Back to results
-              </button>
+              hasResults && (
+                <button
+                  type="button"
+                  onClick={() => setScreen('candidates')}
+                  className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
+                >
+                  Back to results
+                </button>
+              )
             }
           />
         )}

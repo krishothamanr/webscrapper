@@ -18,9 +18,11 @@ from app.sources.linkedin_pdf import pdf_text
 
 NOT_PORTFOLIO = {"linkedin.com", "github.com", *ALLOWED_PLATFORMS}
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-THIN_DATA = "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
+PDF_AGAIN = "Search again with their resume or LinkedIn PDF attached"
+THIN_DATA = f"Not enough data to judge strengths and gaps. {PDF_AGAIN}."
+DOC_NAME = "Uploaded PDF"
 NO_GITHUB = "No GitHub account found"
-PDF_HINT = ". Upload their LinkedIn PDF to check for a linked GitHub."
+PDF_HINT = f". {PDF_AGAIN} to check for a linked GitHub."
 EMAIL_CLUE = "same email as their own pages"
 GITHUB_LOGIN_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", re.I)
 NOT_LINKED = "GitHub account with a similar name. Nothing links it to a LinkedIn profile."
@@ -84,7 +86,7 @@ def _unpair_lookalikes(cands: list[Candidate], texts: dict[str, str], users: lis
             solo.add(g)
             extra.append(Candidate(
                 id=f"gh-{user['login']}", name=user.get("name") or user["login"], location=user.get("location"),
-                company=user.get("company"), github_url=user["html_url"], why=NOT_LINKED,
+                github_url=user["html_url"], why=NOT_LINKED,
             ))
     return out + extra
 
@@ -201,7 +203,7 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
                     lead(login, "a GitHub page mentions their LinkedIn")
     if login := username_from_url(c.github_url or ""):
         lead(login)
-    for user in gh.search_users(c.name):
+    for user in gh.search_users(c.name) if c.name != DOC_NAME else []:
         cache[user["login"].casefold()] = user
         lead(user["login"])
 
@@ -234,10 +236,19 @@ def _collect_sources(value) -> set[str]:
     return set()
 
 
-def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None]) -> Profile:
+def candidate_from_document(text: str) -> tuple[Candidate, LookupRequest]:
+    linkedin = f"https://linkedin.com/in/{slug}" if (slug := linkedin_slug(text)) else None
+    c = Candidate(id="document", name=DOC_NAME, linkedin_url=linkedin, why="From the uploaded PDF", pinned=True)
+    return c, LookupRequest(name=DOC_NAME, linkedin_url=linkedin)
+
+
+def build_profile(
+    c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
+    from_document: bool = False,
+) -> Profile:
     p = Profile(name=c.name, linkedin_url=c.linkedin_url)
     st = _State()
-    li_source = c.linkedin_url or "uploaded LinkedIn PDF"
+    li_source = c.linkedin_url or "uploaded PDF"
     pdf = pdf_text(linkedin_pdf) if linkedin_pdf else None
 
     def page(url: str) -> str | None:
@@ -247,10 +258,10 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
 
     def github():
         trusted = [(pdf, li_source)] if pdf else []
-        for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url)))):
+        for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url, st.website)))):
             if text := page(url):
                 trusted.append((text, url))
-        found, p.possible_github = _find_github(c, req, trusted, s)
+        found, p.possible_github = _find_github(c.model_copy(update={"name": p.name}), req, trusted, s)
         if not found:
             raise Skip(NO_GITHUB + ("" if linkedin_pdf else PDF_HINT))
         user, how, source, also = found
@@ -273,11 +284,13 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
                 raise Skip("No LinkedIn profile found")
             if c.headline:
                 p.headline = Sourced(value=c.headline, source_url=c.linkedin_url)
-            return "Headline only. Upload the LinkedIn PDF for full history."
+            return f"Headline only. {PDF_AGAIN} for full history."
         text = pdf
         if not text:
             raise Skip("Couldn't read text from the uploaded PDF")
         facts = s.llm.extract_linkedin(text)
+        if from_document and facts.name:
+            p.name = facts.name
         p.experience = [Experience(**e.model_dump(), source_url=source) for e in facts.experience]
         p.education = [Education(**e.model_dump(), source_url=source) for e in facts.education]
         if facts.headline:
@@ -312,10 +325,12 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
                 found[name] = OtherLink(platform=name, url=url, confirmed_by="self-linked", source_url=source)
         p.other_links = list(found.values())
         clues = PersonClues(
-            name=c.name, company=req.company, city=req.city or c.location, github_username=st.username,
+            name=p.name, company=req.company, city=req.city or c.location, github_username=st.username,
             portfolio_host=host_of(p.portfolio_url) if p.portfolio_url else None,
         )
-        query = " ".join(x for x in (c.name, req.company, req.city) if x)
+        if p.name == DOC_NAME:
+            raise Skip("Couldn't find their name in the PDF")
+        query = " ".join(x for x in (p.name, req.company, req.city) if x)
         for hit in s.exa.on_domains(query, list(ALLOWED_PLATFORMS)):
             name = platform_of(hit.url)
             if name and name not in found and search_hit_matches(clues, hit.title, hit.text):
@@ -343,8 +358,8 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
             p.notes.append(note)
         on_step(Step(key=key, label=STEP_LABELS[key], state=state, note=note))
 
-    run("github", github)
-    run("linkedin", linkedin)
+    for key, fn in ((("linkedin", linkedin), ("github", github)) if from_document else (("github", github), ("linkedin", linkedin))):
+        run(key, fn)
     run("portfolio", portfolio)
     run("links", links)
     for email, phone, text, source in (st.contacts[k] for k in ("linkedin", "portfolio", "github") if k in st.contacts):

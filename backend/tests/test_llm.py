@@ -64,7 +64,7 @@ def test_verbatim_phone():
 
 
 def test_extract_linkedin_parses():
-    reply = json.dumps({"headline": "Engineer", "location": None, "email": None, "phone": None, "website": None,
+    reply = json.dumps({"name": "Ada", "headline": "Engineer", "location": None, "email": None, "phone": None, "website": None,
                         "experience": [{"title": "SE", "company": "Infosys", "start": "2020", "end": None, "description": None}],
                         "education": [], "skills": ["Python"]})
     client = FakeClient(reply)

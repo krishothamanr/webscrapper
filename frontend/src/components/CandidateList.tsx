@@ -8,13 +8,7 @@ const fold = (s: string) =>
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
 
-const haystack = (c: Candidate) =>
-  fold([c.name, c.headline, c.role, c.company, c.education, c.location].filter(Boolean).join(' '))
-
-const workLine = (c: Candidate) =>
-  [c.role && c.company ? `${c.role} at ${c.company}` : (c.role ?? c.company ?? c.headline), c.location]
-    .filter(Boolean)
-    .join(' · ')
+const haystack = (c: Candidate) => fold([c.name, c.headline, c.location].filter(Boolean).join(' '))
 
 const linksOf = (c: Candidate) =>
   [c.github_url && 'GitHub', c.linkedin_url && 'LinkedIn', c.portfolio_url && 'Portfolio'].filter(Boolean) as string[]
@@ -93,9 +87,9 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
                   <ArrowRight className="transition-transform duration-300 ease-out-expo group-hover:translate-x-0.5" />
                 </span>
               </span>
-              {workLine(c) && <span className="text-[15px] text-soft">{workLine(c)}</span>}
-              {c.education && <span className="text-sm text-soft">{c.education}</span>}
-              {c.about && <span className="line-clamp-2 text-sm text-muted italic">{c.about}</span>}
+              {(c.headline || c.location) && (
+                <span className="text-[15px] text-soft">{[c.headline, c.location].filter(Boolean).join(' · ')}</span>
+              )}
               <span className="text-sm text-muted">{c.why}</span>
               <span className="mt-1 flex flex-wrap gap-1.5">
                 {linksOf(c).map((l) => (

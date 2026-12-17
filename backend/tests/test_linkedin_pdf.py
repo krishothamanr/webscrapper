@@ -29,3 +29,13 @@ def test_pdf_text_short_text_returns_none():
 
 def test_pdf_text_garbage_returns_none():
     assert pdf_text(b"not a pdf") is None
+
+
+def test_pdf_text_includes_hidden_link_addresses():
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.multi_cell(0, 10, "Ada Lovelace. Software engineer at Infosys building data tools for analysts.")
+    pdf.cell(text="GitHub", link="https://github.com/ada-codes")
+    text = pdf_text(bytes(pdf.output()))
+    assert "https://github.com/ada-codes" in text
