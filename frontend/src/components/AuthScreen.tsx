@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { forgot, login, register, reset, verify } from '../api'
+import { forgot, login, register, reset } from '../api'
 import { ArrowRight } from './icons'
 
-export type AuthMode = 'login' | 'register' | 'forgot' | 'verify' | 'reset'
+export type AuthMode = 'login' | 'register' | 'forgot' | 'reset'
 
 type Props = { mode: AuthMode; linkToken?: string; notice?: string | null; onMode: (m: AuthMode) => void; onIn: (email: string) => void }
 
@@ -10,15 +10,13 @@ const TITLES: Record<AuthMode, string> = {
   login: 'Log in',
   register: 'Create your account',
   forgot: 'Reset your password',
-  verify: 'Choose your password',
   reset: 'Choose a new password',
 }
 
 const BUTTONS: Record<AuthMode, string> = {
   login: 'Log in',
-  register: 'Send sign-up link',
+  register: 'Create account',
   forgot: 'Send reset link',
-  verify: 'Finish sign-up',
   reset: 'Save password',
 }
 
@@ -31,10 +29,9 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const fromLink = mode === 'verify' || mode === 'reset'
-  const needsEmail = !fromLink
-  const needsPassword = mode === 'login' || fromLink
-  const newPassword = fromLink
+  const needsEmail = mode !== 'reset'
+  const needsPassword = mode !== 'forgot'
+  const newPassword = mode === 'register' || mode === 'reset'
 
   function go(m: AuthMode) {
     setError(null)
@@ -47,9 +44,9 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
     setError(null)
     try {
       if (mode === 'login') onIn((await login(email, password)).email)
-      else if (mode === 'verify') onIn((await verify(linkToken ?? '', password)).email)
+      else if (mode === 'register') onIn((await register(email, password)).email)
       else if (mode === 'reset') onIn((await reset(linkToken ?? '', password)).email)
-      else setSent((mode === 'register' ? await register(email) : await forgot(email)).detail)
+      else setSent((await forgot(email)).detail)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.')
     } finally {
@@ -81,7 +78,7 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
       <h1 className="text-4xl font-semibold tracking-[-0.03em]">{TITLES[mode]}</h1>
       <p className="mb-3 text-soft">
         {mode === 'register'
-          ? "Only @hclguvi.com email addresses can sign up. We'll email you a link to choose your password."
+          ? 'Only @hclguvi.com email addresses can sign up.'
           : 'For the HCL GUVI team.'}
       </p>
       {notice && (
@@ -136,7 +133,7 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
       <button
         type="submit"
         disabled={busy}
-        className="mt-2 inline-flex w-fit items-center gap-2 rounded-full bg-white py-3 pr-5 pl-6 font-medium text-night transition-transform duration-300 ease-out-expo hover:-translate-y-px disabled:opacity-60"
+        className="mt-2 inline-flex w-fit items-center gap-2 rounded-full bg-electric py-3 pr-5 pl-6 font-medium text-white transition-transform duration-300 ease-out-expo hover:-translate-y-px disabled:opacity-60"
       >
         {busy ? 'Please wait…' : BUTTONS[mode]}
         <ArrowRight />

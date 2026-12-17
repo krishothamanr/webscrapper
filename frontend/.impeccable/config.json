@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/index.css"
+        ],
+        "createdAt": "2026-12-17T07:43:11.070Z",
+        "reason": "assistant judgement: .shimmer is the existing animated loading-text indicator (Thinking.tsx), predates this session, not a decorative heading"
+      }
+    ]
+  }
+}

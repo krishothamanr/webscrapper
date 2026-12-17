@@ -43,7 +43,7 @@ function PinRow({ pin, onOpen, onUnpin, onError }: { pin: Pin; onOpen: () => voi
         className="mt-1 w-full rounded-xl border border-white/15 bg-night/60 px-4 py-2.5 text-sm text-ink focus:border-glow focus:outline-none"
       />
       {note !== saved && (
-        <button type="button" onClick={() => void save()} className="mt-2 rounded-full bg-white px-4 py-1.5 text-sm font-medium text-night">
+        <button type="button" onClick={() => void save()} className="mt-2 rounded-full bg-electric px-4 py-1.5 text-sm font-medium text-white">
           Save note
         </button>
       )}

@@ -129,7 +129,7 @@ function DownloadPdf({ profile }: { profile: Profile }) {
       type="button"
       onClick={save}
       disabled={state === 'busy'}
-      className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-night shadow-[0_8px_30px_-8px_rgb(138_166_255/0.7)] transition-[transform,box-shadow] duration-300 ease-out-expo hover:-translate-y-px hover:shadow-[0_12px_36px_-8px_rgb(138_166_255/0.9)] disabled:translate-y-0 disabled:opacity-60"
+      className="inline-flex items-center gap-2 rounded-full bg-electric px-4 py-2.5 text-sm font-medium text-white shadow-[0_8px_30px_-8px_rgb(59_102_255/0.7)] transition-[transform,box-shadow] duration-300 ease-out-expo hover:-translate-y-px hover:shadow-[0_12px_36px_-8px_rgb(59_102_255/0.9)] disabled:translate-y-0 disabled:opacity-60"
     >
       {state === 'busy' ? <Spinner /> : <Download />}
       {state === 'busy' ? 'Preparing PDF…' : state === 'error' ? "Couldn't make the PDF, try again" : 'Download PDF'}

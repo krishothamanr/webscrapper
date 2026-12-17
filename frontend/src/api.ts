@@ -49,8 +49,7 @@ export type Started = { job_id: string; search_id: string; key: string }
 
 export const me = () => call<{ email: string }>('/api/auth/me')
 export const login = (email: string, password: string) => send<{ email: string }>('/api/auth/login', { email, password })
-export const register = (email: string) => send<Detail>('/api/auth/register', { email })
-export const verify = (token: string, password: string) => send<{ email: string }>('/api/auth/verify', { token, password })
+export const register = (email: string, password: string) => send<{ email: string }>('/api/auth/register', { email, password })
 export const forgot = (email: string) => send<Detail>('/api/auth/forgot', { email })
 export const reset = (token: string, password: string) => send<{ email: string }>('/api/auth/reset', { token, password })
 export const logout = () => call<void>('/api/auth/logout', { method: 'POST' })

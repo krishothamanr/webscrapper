@@ -18,7 +18,7 @@ CAND = {"id": "c1", "name": "Ada Lovelace", "github_url": "https://github.com/ad
 
 @pytest.fixture
 def client(make_client, mailer):
-    c = sign_up(make_client(), mailer)
+    c = sign_up(make_client())
     main.app.dependency_overrides[main.get_sources] = lambda: sources(llm=FakeLLM())
     main.app.dependency_overrides[main.get_jobs] = lambda: store
     return c
@@ -93,7 +93,7 @@ def test_profiles_requires_login(client):
 
 
 def test_profiles_needs_own_search(client, make_client, mailer):
-    other = sign_up(make_client(), mailer, email="bob@hclguvi.com")
+    other = sign_up(make_client(), email="bob@hclguvi.com")
     assert post_profile(client, search_id=new_search(other)).status_code == 404
     assert post_profile(client, search_id="not-an-id").status_code == 404
 
@@ -211,7 +211,7 @@ def test_document_upload_needs_login(client):
 
 def test_jobs_are_private_to_their_owner(client, make_client, mailer):
     job_id = post_profile(client).json()["job_id"]
-    other = sign_up(make_client(), mailer, email="bob@hclguvi.com")
+    other = sign_up(make_client(), email="bob@hclguvi.com")
     assert other.get(f"/api/profiles/{job_id}").status_code == 404
     assert wait(client, job_id)["status"] == "done"
 

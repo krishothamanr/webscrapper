@@ -16,22 +16,24 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('AuthScreen', () => {
-  test('sign-up asks only for the email and says to check it', async () => {
-    fetchMock.mockResolvedValue(json(202, { detail: 'Check your email for a link.' }))
-    render(<AuthScreen mode="register" onMode={() => {}} onIn={() => {}} />)
-    expect(screen.queryByLabelText(/password/i)).toBeNull()
-    await userEvent.type(screen.getByLabelText(/work email/i), 'ada@hclguvi.com{Enter}')
-    expect(sentBody()).toEqual({ email: 'ada@hclguvi.com' })
-    expect(await screen.findByText('Check your email')).toBeTruthy()
-  })
-
-  test('the verify link page sets the password and logs in', async () => {
+  test('sign-up takes email and password and logs straight in', async () => {
     fetchMock.mockResolvedValue(json(200, { email: 'ada@hclguvi.com' }))
     const onIn = vi.fn()
-    render(<AuthScreen mode="verify" linkToken="tok" onMode={() => {}} onIn={onIn} />)
+    render(<AuthScreen mode="register" onMode={() => {}} onIn={onIn} />)
+    await userEvent.type(screen.getByLabelText(/work email/i), 'ada@hclguvi.com')
+    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery{Enter}')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register')
+    expect(sentBody()).toEqual({ email: 'ada@hclguvi.com', password: 'correct horse battery' })
+    expect(onIn).toHaveBeenCalledWith('ada@hclguvi.com')
+  })
+
+  test('the reset link page sets the password and logs in', async () => {
+    fetchMock.mockResolvedValue(json(200, { email: 'ada@hclguvi.com' }))
+    const onIn = vi.fn()
+    render(<AuthScreen mode="reset" linkToken="tok" onMode={() => {}} onIn={onIn} />)
     expect(screen.queryByLabelText(/work email/i)).toBeNull()
     await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery{Enter}')
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/verify')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/reset')
     expect(sentBody()).toEqual({ token: 'tok', password: 'correct horse battery' })
     expect(onIn).toHaveBeenCalledWith('ada@hclguvi.com')
   })

@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import pytest
 
 from app.auth import company_email
@@ -28,51 +26,30 @@ def test_company_email_is_normalised():
     assert company_email("  Ada@HCLGUVI.com ") == "ada@hclguvi.com"
 
 
-def test_register_rejects_other_domains(client, mailer):
-    r = client.post("/api/auth/register", json={"email": "ada@gmail.com"})
+def test_register_rejects_other_domains(client):
+    r = client.post("/api/auth/register", json={"email": "ada@gmail.com", "password": PASSWORD})
     assert r.status_code == 422 and "hclguvi.com" in r.json()["detail"]
-    assert not mailer.sent
+    assert client.get("/api/auth/me").status_code == 401
 
 
-def test_verify_rejects_short_password(client, mailer):
-    client.post("/api/auth/register", json=REG)
-    assert client.post("/api/auth/verify", json={"token": mailer.token(), "password": "short"}).status_code == 422
+def test_register_rejects_short_password(client):
+    assert client.post("/api/auth/register", json={**ADA, "password": "short"}).status_code == 422
 
 
-def test_cannot_log_in_before_verifying(client, mailer):
-    client.post("/api/auth/register", json=REG)
-    assert client.post("/api/auth/login", json=ADA).status_code == 401
-
-
-def test_verify_link_logs_in(client, mailer):
-    sign_up(client, mailer)
-    assert mailer.sent[0]["to"] == "ada@hclguvi.com"
+def test_sign_up_logs_in(client):
+    sign_up(client)
     assert client.get("/api/auth/me").json() == {"email": "ada@hclguvi.com"}
 
 
-def test_verify_link_works_once(client, mailer):
-    sign_up(client, mailer)
-    r = client.post("/api/auth/verify", json={"token": mailer.token(), "password": "another password"})
-    assert r.status_code == 400
-
-
-def test_expired_verify_link_rejected(client, mailer, db):
-    client.post("/api/auth/register", json=REG)
-    db.tokens.update_many({}, {"$set": {"expires_at": now() - timedelta(seconds=1)}})
-    assert client.post("/api/auth/verify", json={"token": mailer.token(), "password": PASSWORD}).status_code == 400
-
-
 def test_tokens_and_passwords_stored_hashed(client, mailer, db):
-    client.post("/api/auth/register", json=REG)
-    token = mailer.token()
-    assert token not in str(list(db.tokens.find()))
-    client.post("/api/auth/verify", json={"token": token, "password": PASSWORD})
+    sign_up(client)
     assert PASSWORD not in str(db.users.find_one())
-    assert token not in str(list(db.tokens.find()))
+    client.post("/api/auth/forgot", json=REG)
+    assert mailer.token() not in str(list(db.tokens.find()))
 
 
 def test_login_and_logout(make_client, mailer):
-    sign_up(make_client(), mailer)
+    sign_up(make_client())
     c = make_client()
     assert c.get("/api/auth/me").status_code == 401
     r = c.post("/api/auth/login", json={"email": "ADA@hclguvi.com ", "password": PASSWORD})
@@ -85,14 +62,12 @@ def test_login_and_logout(make_client, mailer):
 
 
 def test_secure_cookie_when_configured(make_client, mailer):
-    c = make_client(cookie_secure=True)
-    c.post("/api/auth/register", json=REG)
-    r = c.post("/api/auth/verify", json={"token": mailer.token(), "password": PASSWORD})
+    r = make_client(cookie_secure=True).post("/api/auth/register", json=ADA)
     assert "secure" in r.headers["set-cookie"].lower()
 
 
 def test_wrong_password_and_unknown_email_look_the_same(make_client, mailer):
-    sign_up(make_client(), mailer)
+    sign_up(make_client())
     c = make_client()
     wrong = c.post("/api/auth/login", json={"email": "ada@hclguvi.com", "password": "nope nope nope"})
     unknown = c.post("/api/auth/login", json={"email": "bob@hclguvi.com", "password": "nope nope nope"})
@@ -100,35 +75,22 @@ def test_wrong_password_and_unknown_email_look_the_same(make_client, mailer):
     assert wrong.json() == unknown.json()
 
 
-def test_register_existing_account_looks_the_same_and_keeps_password(make_client, mailer):
-    sign_up(make_client(), mailer)
+def test_register_existing_account_is_refused_and_keeps_password(make_client):
+    sign_up(make_client())
     c = make_client()
-    r = c.post("/api/auth/register", json=REG)
-    assert r.status_code == 202 and r.json() == {"detail": "Check your email for a link."}
-    assert "already have" in mailer.sent[-1]["subject"]
+    r = c.post("/api/auth/register", json={**ADA, "password": "hijacker password"})
+    assert r.status_code == 409
     assert c.post("/api/auth/login", json=ADA).status_code == 200
 
 
-def test_only_the_inbox_owner_chooses_the_password(make_client, mailer):
-    squatter = make_client()
-    squatter.post("/api/auth/register", json=REG)
-    assert squatter.post("/api/auth/login", json=ADA).status_code == 401
-    owner = make_client()
-    owner.post("/api/auth/register", json=REG)
-    assert owner.post("/api/auth/verify", json={"token": mailer.token(), "password": PASSWORD}).status_code == 200
-    assert make_client().post("/api/auth/login", json=ADA).status_code == 200
-
-
-def test_old_verify_link_dies_after_verifying(client, mailer):
-    client.post("/api/auth/register", json=REG)
-    first = mailer.token()
-    client.post("/api/auth/register", json=REG)
-    assert client.post("/api/auth/verify", json={"token": mailer.token(), "password": PASSWORD}).status_code == 200
-    assert client.post("/api/auth/verify", json={"token": first, "password": "squatter password"}).status_code == 400
+def test_unfinished_old_sign_up_can_be_completed(client, db):
+    db.users.insert_one({"email": "ada@hclguvi.com", "password_hash": None, "verified": False, "created_at": now()})
+    sign_up(client)
+    assert client.get("/api/auth/me").status_code == 200
 
 
 def test_five_failures_lock_the_email(make_client, mailer):
-    sign_up(make_client(), mailer)
+    sign_up(make_client())
     c = make_client()
     for _ in range(5):
         c.post("/api/auth/login", json={"email": "ada@hclguvi.com", "password": "wrong password"})
@@ -136,14 +98,14 @@ def test_five_failures_lock_the_email(make_client, mailer):
 
 
 def test_successful_logins_do_not_count_against_shared_wifi(make_client, mailer):
-    sign_up(make_client(), mailer)
+    sign_up(make_client())
     c = make_client()
     for _ in range(60):
         assert c.post("/api/auth/login", json=ADA).status_code == 200
 
 
 def test_many_failures_from_one_ip_are_limited(make_client, mailer):
-    sign_up(make_client(), mailer)
+    sign_up(make_client())
     c = make_client()
     for i in range(50):
         c.post("/api/auth/login", json={"email": f"user{i}@hclguvi.com", "password": "Hclguvi@123"})
@@ -151,18 +113,20 @@ def test_many_failures_from_one_ip_are_limited(make_client, mailer):
 
 
 def test_emails_capped_per_address(client, mailer):
+    sign_up(client)
     for _ in range(5):
-        client.post("/api/auth/register", json=REG)
+        client.post("/api/auth/forgot", json=REG)
     assert len(mailer.sent) == 3
 
 
 def test_requests_over_the_email_cap_keep_the_last_link_working(client, mailer):
+    sign_up(client)
     for _ in range(3):
-        client.post("/api/auth/register", json=REG)
+        client.post("/api/auth/forgot", json=REG)
     last = mailer.token()
     for _ in range(5):
-        client.post("/api/auth/register", json=REG)
-    assert client.post("/api/auth/verify", json={"token": last, "password": PASSWORD}).status_code == 200
+        client.post("/api/auth/forgot", json=REG)
+    assert client.post("/api/auth/reset", json={"token": last, "password": PASSWORD}).status_code == 200
 
 
 def test_forgot_unknown_email_looks_the_same(client, mailer):
@@ -172,7 +136,7 @@ def test_forgot_unknown_email_looks_the_same(client, mailer):
 
 
 def test_reset_password_ends_old_sessions(make_client, mailer):
-    old = sign_up(make_client(), mailer)
+    old = sign_up(make_client())
     other = make_client()
     other.post("/api/auth/forgot", json={"email": "ada@hclguvi.com"})
     r = other.post("/api/auth/reset", json={"token": mailer.token(), "password": "brand new password"})
@@ -182,25 +146,19 @@ def test_reset_password_ends_old_sessions(make_client, mailer):
     assert other.post("/api/auth/login", json={"email": "ada@hclguvi.com", "password": "brand new password"}).status_code == 200
 
 
-def test_reset_link_cannot_verify(client, mailer):
-    sign_up(client, mailer)
-    client.post("/api/auth/forgot", json={"email": "ada@hclguvi.com"})
-    assert client.post("/api/auth/verify", json={"token": mailer.token(), "password": PASSWORD}).status_code == 400
-
-
 def test_links_use_app_url_not_host(make_client, mailer):
-    c = make_client(app_url="https://scout.example")
-    c.post("/api/auth/register", json=REG, headers={"host": "evil.example", "origin": "https://scout.example"})
-    assert "https://scout.example/verify?token=" in mailer.sent[0]["body"]
+    c = sign_up(make_client(app_url="https://scout.example"))
+    c.post("/api/auth/forgot", json=REG, headers={"host": "evil.example", "origin": "https://scout.example"})
+    assert "https://scout.example/reset?token=" in mailer.sent[0]["body"]
 
 
 def test_post_without_csrf_header_rejected(client):
-    r = client.post("/api/auth/register", json=REG, headers={"x-requested-with": ""})
+    r = client.post("/api/auth/register", json=ADA, headers={"x-requested-with": ""})
     assert r.status_code == 403
 
 
 def test_post_from_other_origin_rejected(client):
-    r = client.post("/api/auth/register", json=REG, headers={"origin": "https://evil.example"})
+    r = client.post("/api/auth/register", json=ADA, headers={"origin": "https://evil.example"})
     assert r.status_code == 403
 
 

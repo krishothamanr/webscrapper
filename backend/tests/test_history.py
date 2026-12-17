@@ -9,7 +9,7 @@ from tests.test_pipeline import FakeLLM, sources
 
 @pytest.fixture
 def client(make_client, mailer):
-    c = sign_up(make_client(), mailer)
+    c = sign_up(make_client())
     store = JobStore()
     main.app.dependency_overrides[main.get_sources] = lambda: sources(llm=FakeLLM())
     main.app.dependency_overrides[main.get_jobs] = lambda: store
@@ -19,7 +19,7 @@ def client(make_client, mailer):
 
 @pytest.fixture
 def bob(make_client, mailer):
-    return sign_up(make_client(), mailer, email="bob@hclguvi.com")
+    return sign_up(make_client(), email="bob@hclguvi.com")
 
 
 def built(client):

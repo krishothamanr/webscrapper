@@ -29,7 +29,7 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
         <button
           type="button"
           onClick={onRefine}
-          className="inline-flex items-center gap-2 rounded-full bg-white py-2.5 pr-4 pl-5 font-medium text-night transition-transform duration-300 ease-out-expo hover:-translate-y-px"
+          className="inline-flex items-center gap-2 rounded-full bg-electric py-2.5 pr-4 pl-5 font-medium text-white transition-transform duration-300 ease-out-expo hover:-translate-y-px"
         >
           Refine search
           <ArrowRight />

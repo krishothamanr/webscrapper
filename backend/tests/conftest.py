@@ -49,8 +49,6 @@ def make_client(db, mailer):
     app.dependency_overrides.clear()
 
 
-def sign_up(client, mailer, email="ada@hclguvi.com", password=PASSWORD):
-    assert client.post("/api/auth/register", json={"email": email}).status_code == 202
-    r = client.post("/api/auth/verify", json={"token": mailer.token(), "password": password})
-    assert r.status_code == 200
+def sign_up(client, email="ada@hclguvi.com", password=PASSWORD):
+    assert client.post("/api/auth/register", json={"email": email, "password": password}).status_code == 200
     return client

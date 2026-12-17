@@ -15,10 +15,12 @@ import {
   type Started,
 } from './api'
 import { AuthScreen, type AuthMode } from './components/AuthScreen'
+import { Backdrop } from './components/Backdrop'
 import { CandidateList } from './components/CandidateList'
 import { HistoryList } from './components/HistoryList'
+import { Landing } from './components/Landing'
 import { PinnedList } from './components/PinnedList'
-import { Mark } from './components/icons'
+import { Chevron, Mark } from './components/icons'
 import { ProfileView } from './components/ProfileView'
 import { ProgressSteps } from './components/ProgressSteps'
 import { SearchForm } from './components/SearchForm'
@@ -27,7 +29,7 @@ import { WakeBanner, type ServerState } from './components/WakeBanner'
 import { shouldAutoBuild } from './lib'
 import type { Candidate, Job, LookupRequest, Profile, SavedProfile } from './types'
 
-type Screen = 'checking' | 'auth' | 'form' | 'candidates' | 'building' | 'profile' | 'history' | 'pinned'
+type Screen = 'checking' | 'landing' | 'auth' | 'form' | 'candidates' | 'building' | 'profile' | 'history' | 'pinned'
 type View = { profile: Profile; from: 'search' | 'history' | 'pinned'; saved?: SavedProfile; pinId?: string }
 
 const BACK = { search: 'Back to results', history: 'Back to history', pinned: 'Back to pinned' } as const
@@ -35,11 +37,10 @@ const BACK = { search: 'Back to results', history: 'Back to history', pinned: 'B
 const navButton =
   'rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-soft transition-colors hover:border-white/35 hover:text-ink'
 
-function linkFromUrl(): { mode: 'verify' | 'reset'; token: string } | null {
+function linkFromUrl(): { mode: 'reset'; token: string } | null {
   const path = window.location.pathname.replace(/\/+$/, '')
   const token = new URLSearchParams(window.location.search).get('token')
-  if (!token || (path !== '/verify' && path !== '/reset')) return null
-  return { mode: path === '/verify' ? 'verify' : 'reset', token }
+  return token && path === '/reset' ? { mode: 'reset', token } : null
 }
 type Stage = 'reading' | 'searching' | null
 
@@ -110,7 +111,7 @@ export default function App() {
     }
     me().then(
       (u) => signedIn(u.email),
-      () => setScreen('auth'),
+      () => setScreen('landing'),
     )
   }, [])
 
@@ -140,6 +141,12 @@ export default function App() {
     setView(null)
     setNotice(message)
     setAuthMode('login')
+    setScreen(message ? 'auth' : 'landing')
+  }
+
+  function openAuth(mode: AuthMode) {
+    setNotice(null)
+    setAuthMode(mode)
     setScreen('auth')
   }
 
@@ -272,9 +279,11 @@ export default function App() {
 
   return (
     <div className="flex min-h-dvh flex-col">
+      <Backdrop />
       <WakeBanner state={server} onRetry={boot} />
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
-        <button type="button" onClick={user ? startOver : undefined} className="flex items-center gap-2 text-ink">
+      <div className="border-b border-white/[0.07]">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
+        <button type="button" onClick={user ? startOver : () => setScreen('landing')} className="flex items-center gap-2 text-ink">
           <Mark className="text-glow" />
           <span className="text-[17px] font-semibold tracking-tight">Profile Scout</span>
         </button>
@@ -291,11 +300,36 @@ export default function App() {
             </button>
           </nav>
         )}
+        {!user && screen !== 'checking' && (
+          <nav aria-label="Account" className="flex items-center gap-1 sm:gap-3">
+            <button type="button" onClick={() => openAuth('login')} className="px-2 py-1.5 text-sm font-medium text-ice transition-colors hover:text-ink">
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuth('register')}
+              className="group flex items-center gap-1 px-2 py-1.5 text-sm font-medium text-ink transition-colors hover:text-glow"
+            >
+              Get started
+              <Chevron className="size-3.5 -rotate-90 transition-transform duration-300 ease-out-expo group-hover:translate-x-0.5" />
+            </button>
+          </nav>
+        )}
       </header>
+      </div>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 sm:px-8">
+      <main className={`mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8 ${screen === 'landing' ? '' : 'pt-6 pb-16'}`}>
+        {screen === 'landing' && (
+          <Landing
+            onStart={(typed) => {
+              setText(typed)
+              openAuth('register')
+            }}
+          />
+        )}
+
         {screen === 'auth' && (
-          <section className="glow-card enter rounded-[28px] px-7 py-14 sm:px-12">
+          <section className="glow-card enter mx-auto mt-[6vh] max-w-xl rounded-[28px] px-7 py-12 sm:px-12">
             <AuthScreen
               key={authMode}
               mode={authMode}
@@ -381,7 +415,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => retry.current()}
-                    className="rounded-full bg-white px-4 py-2 text-sm font-medium text-night"
+                    className="rounded-full bg-electric px-4 py-2 text-sm font-medium text-white"
                   >
                     Try again
                   </button>
@@ -409,7 +443,7 @@ export default function App() {
                       type="button"
                       disabled={pinning}
                       onClick={() => void pin()}
-                      className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-night disabled:opacity-60"
+                      className="rounded-full bg-electric px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
                     >
                       Pin
                     </button>

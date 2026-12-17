@@ -67,6 +67,10 @@ class Login(BaseModel):
     password: str = Field(max_length=128)
 
 
+class NewAccount(Login):
+    password: str = Field(min_length=10, max_length=128)
+
+
 class EmailOnly(BaseModel):
     email: str = Field(max_length=254)
 
@@ -139,23 +143,18 @@ def _client_ip(request: Request, settings: Settings) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@router.post("/register", status_code=202)
-def register(body: EmailOnly, db: DB, mailer: MailerDep, settings: SettingsDep):
+@router.post("/register")
+def register(body: NewAccount, response: Response, db: DB, settings: SettingsDep):
     if not (email := company_email(body.email)):
         raise HTTPException(422, f"Use your @{DOMAIN} email.")
     try:
-        db.users.insert_one({"email": email, "password_hash": None, "verified": False, "created_at": now()})
+        user_id = db.users.insert_one({"email": email, "password_hash": None, "verified": False, "created_at": now()}).inserted_id
     except DuplicateKeyError:
-        pass
-    user = db.users.find_one({"email": email})
-    if user["verified"]:
-        if _mail_allowed(db, email):
-            mailer.send(email, "You already have a Profile Scout account",
-                        f"Someone tried to sign up with this email. If it was you, log in or use Forgot password at {settings.app_url}")
-        return CHECK_EMAIL
-    _send_link(db, mailer, user, "verify", timedelta(hours=24), "Finish setting up Profile Scout",
-               f"Open this link to confirm your email and choose your password. It works once and expires in 24 hours.\n\n{settings.app_url}/verify?token={{token}}")
-    return CHECK_EMAIL
+        user = db.users.find_one({"email": email})
+        if user["verified"]:
+            raise HTTPException(409, "You already have an account. Log in instead.")
+        user_id = user["_id"]
+    return _set_password(db, response, settings, user_id, body.password)
 
 
 def _set_password(db: Database, response: Response, settings: Settings, user_id, password: str) -> dict:
@@ -164,11 +163,6 @@ def _set_password(db: Database, response: Response, settings: Settings, user_id,
     db.tokens.delete_many({"user_id": user_id})
     _start_session(db, response, settings, user_id)
     return {"email": db.users.find_one({"_id": user_id})["email"]}
-
-
-@router.post("/verify")
-def verify(body: NewPassword, response: Response, db: DB, settings: SettingsDep):
-    return _set_password(db, response, settings, _use_link(db, body.token, "verify"), body.password)
 
 
 @router.post("/login")
