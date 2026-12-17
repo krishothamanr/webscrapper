@@ -129,3 +129,13 @@ export type Job = {
   profile?: Profile | null
   error?: string | null
 }
+
+export type SavedProfile = { searchId: string; key: string }
+
+export type SearchEntry = { id: string; label: string; created_at: string; profiles: { key: string; name: string }[] }
+
+export type SearchDetail = Omit<SearchEntry, 'profiles'> & { profiles: { key: string; profile: Profile }[] }
+
+export type Pin = { id: string; key: string; name: string; note: string; created_at: string }
+
+export type PinDetail = Pin & { profile: Profile }

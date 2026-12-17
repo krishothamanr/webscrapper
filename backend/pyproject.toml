@@ -4,11 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "agent-reach",
+    "argon2-cffi>=25.1.0",
     "beautifulsoup4>=4.15.0",
     "fastapi>=0.168.1",
     "httpx>=0.29.0",
     "openai>=3.69.1",
     "pydantic-settings>=2.16.4",
+    "pymongo>=4.20.3",
     "pypdf>=7.4.0",
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.57.0",
@@ -20,5 +22,6 @@ agent-reach = { url = "https://github.com/Panniantong/Agent-Reach/releases/downl
 [dependency-groups]
 dev = [
     "fpdf2>=2.9.0",
+    "mongomock>=4.3.0",
     "pytest>=9.2.0",
 ]

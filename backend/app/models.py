@@ -35,6 +35,7 @@ class Candidate(BaseModel):
 
 class CandidatesResponse(BaseModel):
     candidates: list[Candidate]
+    search_id: str
 
 
 class Sourced(BaseModel):

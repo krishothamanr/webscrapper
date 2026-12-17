@@ -15,7 +15,13 @@ services:
         sync: false
       - key: GITHUB_TOKEN
         sync: false
-      - key: ACCESS_CODE
+      - key: MONGODB_URI
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: APP_URL
         sync: false
       - key: ORIGIN_SECRET
         sync: false

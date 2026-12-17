@@ -1,15 +1,16 @@
-import hmac
 import logging
 from functools import lru_cache
 from typing import Annotated
 
 import httpx
 import openai
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.config import Settings, get_settings
+from app import auth, history
+from app.auth import DB, User, guard
+from app.config import get_settings
 from app.jobs import BusyError, JobStore
 from app.llm import LLM
 from app.models import Candidate, CandidatesResponse, Job, LookupRequest, SearchText
@@ -21,20 +22,12 @@ from app.sources.linkedin_pdf import pdf_text
 from app.sources.reader import read_page
 
 MAX_PDF = 5 * 1024 * 1024
+PDF_LABEL = "From PDF"
 
 app = FastAPI(title="Profile Scout API")
+app.include_router(auth.router)
+app.include_router(history.router)
 jobs = JobStore()
-
-
-def _same(given: str | None, expected: str) -> bool:
-    return hmac.compare_digest((given or "").encode(), expected.encode())
-
-
-def require_access(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> None:
-    if settings.origin_secret and not _same(request.headers.get("x-origin-secret"), settings.origin_secret):
-        raise HTTPException(403, "Forbidden")
-    if not settings.access_code or not _same(request.headers.get("x-access-code"), settings.access_code):
-        raise HTTPException(401, "Wrong access code")
 
 
 @lru_cache
@@ -53,7 +46,7 @@ def get_jobs() -> JobStore:
     return jobs
 
 
-Access = Depends(require_access)
+Access = Depends(guard)
 SourcesDep = Annotated[Sources, Depends(get_sources)]
 JobsDep = Annotated[JobStore, Depends(get_jobs)]
 
@@ -61,11 +54,6 @@ JobsDep = Annotated[JobStore, Depends(get_jobs)]
 @app.get("/api/health")
 def health():
     return {"ok": True}
-
-
-@app.get("/api/check", status_code=204, dependencies=[Access])
-def check():
-    return Response(status_code=204)
 
 
 @app.exception_handler(SourceLimitError)
@@ -80,7 +68,7 @@ def source_unavailable(_: Request, e: SourceUnavailable):
 
 
 @app.post("/api/parse", dependencies=[Access])
-def parse(body: SearchText, s: SourcesDep) -> LookupRequest:
+def parse(body: SearchText, s: SourcesDep, _: User) -> LookupRequest:
     req = s.llm.parse_query(body.text)
     if not req:
         raise HTTPException(422, "Couldn't spot a name in that. Start with the person's name.")
@@ -88,16 +76,20 @@ def parse(body: SearchText, s: SourcesDep) -> LookupRequest:
 
 
 @app.post("/api/candidates", dependencies=[Access])
-def candidates(req: LookupRequest, s: SourcesDep) -> CandidatesResponse:
-    return CandidatesResponse(candidates=find_candidates(req, s))
+def candidates(req: LookupRequest, s: SourcesDep, user: User, db: DB) -> CandidatesResponse:
+    found = find_candidates(req, s)
+    return CandidatesResponse(candidates=found, search_id=history.new_search(db, user["_id"], history.label_for(req), req))
 
 
 @app.post("/api/profiles", status_code=202, dependencies=[Access])
 def start_profile(
     s: SourcesDep,
     store: JobsDep,
+    user: User,
+    db: DB,
     request: Annotated[str, Form()],
     candidate: Annotated[str, Form()],
+    search_id: Annotated[str, Form(max_length=24)],
     linkedin_pdf: Annotated[UploadFile | None, File()] = None,
 ):
     try:
@@ -105,17 +97,19 @@ def start_profile(
         cand = Candidate.model_validate_json(candidate)
     except ValidationError as e:
         raise HTTPException(422, e.errors(include_url=False, include_context=False, include_input=False))
+    if not history.owns_search(db, user["_id"], search_id):
+        raise HTTPException(404, "Search not found")
     pdf = _read_pdf(linkedin_pdf) if linkedin_pdf else None
-    return _start(store, lambda on_step: build_profile(cand, req, pdf, s, on_step))
+    return _start(store, user, db, search_id, lambda on_step: build_profile(cand, req, pdf, s, on_step))
 
 
 @app.post("/api/documents", status_code=202, dependencies=[Access])
-def start_document(s: SourcesDep, store: JobsDep, document: Annotated[UploadFile, File()]):
+def start_document(s: SourcesDep, store: JobsDep, user: User, db: DB, document: Annotated[UploadFile, File()]):
     pdf = _read_pdf(document)
     if not (text := pdf_text(pdf)):
         raise HTTPException(400, "Couldn't read text from this PDF. Search by name instead.")
     cand, req = candidate_from_document(text)
-    return _start(store, lambda on_step: build_profile(cand, req, pdf, s, on_step, from_document=True))
+    return _start(store, user, db, history.unsaved_search_id(), lambda on_step: build_profile(cand, req, pdf, s, on_step, from_document=True), PDF_LABEL)
 
 
 def _read_pdf(upload: UploadFile) -> bytes:
@@ -127,16 +121,24 @@ def _read_pdf(upload: UploadFile) -> bytes:
     return pdf
 
 
-def _start(store: JobStore, work) -> dict:
+def _start(store: JobStore, user: dict, db, search_id: str, build, label_prefix: str | None = None) -> dict:
+    key = history.new_key()
+
+    def work(on_step):
+        profile = build(on_step)
+        label = f"{label_prefix}: {profile.name}" if label_prefix else None
+        history.save_profile(db, user["_id"], search_id, key, profile, label)
+        return profile
+
     try:
-        return {"job_id": store.start(work)}
+        return {"job_id": store.start(work, user["_id"]), "search_id": search_id, "key": key}
     except BusyError:
         raise HTTPException(429, "Busy — try again in a minute")
 
 
 @app.get("/api/profiles/{job_id}", dependencies=[Access])
-def get_profile(job_id: str, store: JobsDep) -> Job:
-    job = store.get(job_id)
+def get_profile(job_id: str, store: JobsDep, user: User) -> Job:
+    job = store.get(job_id, user["_id"])
     if not job:
         raise HTTPException(404, "Profile job not found")
     return job

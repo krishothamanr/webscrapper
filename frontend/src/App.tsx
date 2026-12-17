@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AuthError, findCandidates, parseQuery, pollProfile, startDocument, startProfile, wake } from './api'
-import { AccessGate } from './components/AccessGate'
+import {
+  AuthError,
+  findCandidates,
+  getPin,
+  getSearch,
+  logout,
+  me,
+  parseQuery,
+  pinProfile,
+  pollProfile,
+  startDocument,
+  startProfile,
+  wake,
+  type Started,
+} from './api'
+import { AuthScreen, type AuthMode } from './components/AuthScreen'
 import { CandidateList } from './components/CandidateList'
+import { HistoryList } from './components/HistoryList'
+import { PinnedList } from './components/PinnedList'
 import { Mark } from './components/icons'
 import { ProfileView } from './components/ProfileView'
 import { ProgressSteps } from './components/ProgressSteps'
@@ -9,9 +25,22 @@ import { SearchForm } from './components/SearchForm'
 import { Thinking } from './components/Thinking'
 import { WakeBanner, type ServerState } from './components/WakeBanner'
 import { shouldAutoBuild } from './lib'
-import type { Candidate, Job, LookupRequest } from './types'
+import type { Candidate, Job, LookupRequest, Profile, SavedProfile } from './types'
 
-type Screen = 'gate' | 'form' | 'candidates' | 'building' | 'profile'
+type Screen = 'checking' | 'auth' | 'form' | 'candidates' | 'building' | 'profile' | 'history' | 'pinned'
+type View = { profile: Profile; from: 'search' | 'history' | 'pinned'; saved?: SavedProfile; pinId?: string }
+
+const BACK = { search: 'Back to results', history: 'Back to history', pinned: 'Back to pinned' } as const
+
+const navButton =
+  'rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-soft transition-colors hover:border-white/35 hover:text-ink'
+
+function linkFromUrl(): { mode: 'verify' | 'reset'; token: string } | null {
+  const path = window.location.pathname.replace(/\/+$/, '')
+  const token = new URLSearchParams(window.location.search).get('token')
+  if (!token || (path !== '/verify' && path !== '/reset')) return null
+  return { mode: path === '/verify' ? 'verify' : 'reset', token }
+}
 type Stage = 'reading' | 'searching' | null
 
 const FROM_PDF: Candidate = { id: 'document', name: 'Reading the PDF', why: 'From the uploaded PDF', pinned: true }
@@ -39,7 +68,14 @@ function Understood({ req }: { req: LookupRequest }) {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>(() => (sessionStorage.getItem('accessCode') ? 'form' : 'gate'))
+  const [screen, setScreen] = useState<Screen>('checking')
+  const [user, setUser] = useState<string | null>(null)
+  const [authMode, setAuthMode] = useState<AuthMode>('login')
+  const [linkToken, setLinkToken] = useState<string>()
+  const [notice, setNotice] = useState<string | null>(null)
+  const [searchId, setSearchId] = useState('')
+  const [view, setView] = useState<View | null>(null)
+  const [pinning, setPinning] = useState(false)
   const [server, setServer] = useState<ServerState>('ready')
   const [text, setText] = useState('')
   const [req, setReq] = useState<LookupRequest>({ name: '' })
@@ -64,28 +100,74 @@ export default function App() {
   useEffect(boot, [boot])
 
   useEffect(() => {
+    const link = linkFromUrl()
+    if (link) window.history.replaceState(null, '', '/')
+    if (link) {
+      setLinkToken(link.token)
+      setAuthMode(link.mode)
+      setScreen('auth')
+      return
+    }
+    me().then(
+      (u) => signedIn(u.email),
+      () => setScreen('auth'),
+    )
+  }, [])
+
+  useEffect(() => {
     if (screen !== 'profile') return
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Backspace' || e.altKey || e.ctrlKey || e.metaKey) return
       if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return
       e.preventDefault()
-      setScreen(hasResults ? 'candidates' : 'form')
+      back()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [screen, hasResults])
+  })
+
+  function signedIn(email: string) {
+    setUser(email)
+    setNotice(null)
+    setLinkToken(undefined)
+    setScreen('form')
+  }
+
+  function signedOut(message: string | null = null) {
+    run.current++
+    setUser(null)
+    setCandidates([])
+    setView(null)
+    setNotice(message)
+    setAuthMode('login')
+    setScreen('auth')
+  }
+
+  async function logOut() {
+    await logout().catch(() => {})
+    signedOut()
+  }
+
+  function back() {
+    if (view?.from === 'search') setScreen(hasResults ? 'candidates' : 'form')
+    else setScreen(view?.from ?? 'form')
+  }
+
+  const onError = useCallback((e: unknown) => {
+    if (e instanceof AuthError) signedOut('Your login ran out. Log in again.')
+    else setError(e instanceof Error ? e.message : 'Something went wrong. Try again.')
+  }, [])
 
   function fail(e: unknown, back: Screen) {
     if (e instanceof AuthError) {
-      sessionStorage.removeItem('accessCode')
-      setScreen('gate')
+      signedOut('Your login ran out. Log in again.')
       return
     }
     setError(e instanceof Error ? e.message : 'Something went wrong. Try again.')
     setScreen(back)
   }
 
-  async function build(c: Candidate, start: () => Promise<string>) {
+  async function build(c: Candidate, start: () => Promise<Started>) {
     const mine = ++run.current
     retry.current = () => void build(c, start)
     setChosen(c)
@@ -93,10 +175,13 @@ export default function App() {
     setError(null)
     setScreen('building')
     try {
-      const id = await start()
-      const final = await pollProfile(id, (j) => mine === run.current && setJob(j))
+      const started = await start()
+      const final = await pollProfile(started.job_id, (j) => mine === run.current && setJob(j))
       if (mine !== run.current) return
-      if (final.status === 'done' && final.profile) setScreen('profile')
+      if (final.status === 'done' && final.profile) {
+        setView({ profile: final.profile, from: 'search', saved: { searchId: started.search_id, key: started.key } })
+        setScreen('profile')
+      }
       else setError(final.error ?? 'Something went wrong building this profile. Try again.')
     } catch (e) {
       if (mine === run.current) fail(e, 'building')
@@ -117,9 +202,10 @@ export default function App() {
       const request = await parseQuery(typed)
       setReq(request)
       setStage('searching')
-      const found = await findCandidates(request)
+      const { candidates: found, search_id } = await findCandidates(request)
+      setSearchId(search_id)
       setCandidates(found)
-      if (shouldAutoBuild(found)) void build(found[0], () => startProfile(request, found[0], null))
+      if (shouldAutoBuild(found)) void build(found[0], () => startProfile(request, found[0], search_id))
       else setScreen('candidates')
     } catch (e) {
       fail(e, 'form')
@@ -137,6 +223,47 @@ export default function App() {
     setScreen('form')
   }
 
+  async function openSaved(load: () => Promise<View>) {
+    setError(null)
+    try {
+      setView(await load())
+      setScreen('profile')
+    } catch (e) {
+      onError(e)
+    }
+  }
+
+  function openFromHistory(id: string, key: string) {
+    void openSaved(async () => {
+      const found = (await getSearch(id)).profiles.find((p) => p.key === key)
+      if (!found) throw new Error('That profile is gone.')
+      return { profile: found.profile, from: 'history', saved: { searchId: id, key } }
+    })
+  }
+
+  function openPin(pinId: string) {
+    void openSaved(async () => ({ profile: (await getPin(pinId)).profile, from: 'pinned', pinId }))
+  }
+
+  async function pin() {
+    if (!view?.saved) return
+    setPinning(true)
+    try {
+      const made = await pinProfile(view.saved)
+      setView((v) => v && { ...v, pinId: made.id })
+    } catch (e) {
+      onError(e)
+    } finally {
+      setPinning(false)
+    }
+  }
+
+  function goTo(s: 'history' | 'pinned') {
+    run.current++
+    setError(null)
+    setScreen(s)
+  }
+
   function refine() {
     run.current++
     setError(null)
@@ -147,29 +274,54 @@ export default function App() {
     <div className="flex min-h-dvh flex-col">
       <WakeBanner state={server} onRetry={boot} />
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
-        <button type="button" onClick={screen === 'gate' ? undefined : startOver} className="flex items-center gap-2 text-ink">
+        <button type="button" onClick={user ? startOver : undefined} className="flex items-center gap-2 text-ink">
           <Mark className="text-glow" />
           <span className="text-[17px] font-semibold tracking-tight">Profile Scout</span>
         </button>
-        {screen !== 'gate' && (
-          <button
-            type="button"
-            onClick={() => {
-              sessionStorage.removeItem('accessCode')
-              run.current++
-              setScreen('gate')
-            }}
-            className="rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-soft transition-colors hover:border-white/35 hover:text-ink"
-          >
-            Change code
-          </button>
+        {user && (
+          <nav aria-label="Account" className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={() => goTo('history')} className={navButton} aria-current={screen === 'history' ? 'page' : undefined}>
+              History
+            </button>
+            <button type="button" onClick={() => goTo('pinned')} className={navButton} aria-current={screen === 'pinned' ? 'page' : undefined}>
+              Pinned
+            </button>
+            <button type="button" onClick={() => void logOut()} className={navButton} title={user}>
+              Log out
+            </button>
+          </nav>
         )}
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 sm:px-8">
-        {screen === 'gate' && (
+        {screen === 'auth' && (
           <section className="glow-card enter rounded-[28px] px-7 py-14 sm:px-12">
-            <AccessGate onPass={() => setScreen('form')} />
+            <AuthScreen
+              key={authMode}
+              mode={authMode}
+              linkToken={linkToken}
+              notice={notice}
+              onMode={(m) => {
+                setNotice(null)
+                setAuthMode(m)
+              }}
+              onIn={signedIn}
+            />
+          </section>
+        )}
+
+        {(screen === 'history' || screen === 'pinned') && (
+          <section className="glow-soft enter rounded-[28px] border border-line px-6 py-8 sm:px-10">
+            {error && (
+              <p role="alert" className="mb-4 text-sm text-danger">
+                {error}
+              </p>
+            )}
+            {screen === 'history' ? (
+              <HistoryList onOpen={openFromHistory} onError={onError} />
+            ) : (
+              <PinnedList onOpen={openPin} onError={onError} />
+            )}
           </section>
         )}
 
@@ -202,7 +354,7 @@ export default function App() {
 
         {screen === 'candidates' && (
           <section className="glow-soft enter rounded-[28px] border border-line px-6 py-8 sm:px-10">
-            <CandidateList candidates={candidates} onPick={(c) => void build(c, () => startProfile(req, c, null))} onRefine={refine} />
+            <CandidateList candidates={candidates} onPick={(c) => void build(c, () => startProfile(req, c, searchId))} onRefine={refine} />
           </section>
         )}
 
@@ -243,20 +395,36 @@ export default function App() {
           </section>
         )}
 
-        {screen === 'profile' && job?.profile && (
+        {screen === 'profile' && view && (
           <ProfileView
-            profile={job.profile}
+            profile={view.profile}
             onNewSearch={startOver}
             actions={
-              hasResults && (
-                <button
-                  type="button"
-                  onClick={() => setScreen('candidates')}
-                  className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
-                >
-                  Back to results
-                </button>
-              )
+              <>
+                {view.pinId ? (
+                  <span className="rounded-full border border-glow/40 px-4 py-2.5 text-sm font-medium text-glow">Pinned</span>
+                ) : (
+                  view.saved && (
+                    <button
+                      type="button"
+                      disabled={pinning}
+                      onClick={() => void pin()}
+                      className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-night disabled:opacity-60"
+                    >
+                      Pin
+                    </button>
+                  )
+                )}
+                {(view.from !== 'search' || hasResults) && (
+                  <button
+                    type="button"
+                    onClick={back}
+                    className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
+                  >
+                    {BACK[view.from]}
+                  </button>
+                )}
+              </>
             }
           />
         )}

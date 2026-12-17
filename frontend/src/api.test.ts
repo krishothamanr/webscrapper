@@ -1,21 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ApiError, AuthError, checkCode, findCandidates, pollProfile, startDocument, startProfile, wake } from './api'
+import { ApiError, AuthError, findCandidates, login, pinProfile, pollProfile, saveNote, startDocument, startProfile, wake } from './api'
 import type { Candidate, Job } from './types'
 
 const json = (status: number, body: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-const store = new Map<string, string>()
 let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
-  store.clear()
-  store.set('accessCode', 'secret-code')
-  vi.stubGlobal('sessionStorage', {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => store.set(k, v),
-    removeItem: (k: string) => store.delete(k),
-  })
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -31,17 +23,17 @@ const candidate: Candidate = { id: 'c1', name: 'Ada Lovelace', why: 'Link you pr
 
 const job = (status: Job['status']): Job => ({ id: 'j1', status, steps: [] })
 
-describe('access code', () => {
-  test('sends access code header', async () => {
-    fetchMock.mockResolvedValue(json(200, { candidates: [candidate] }))
-    const found = await findCandidates({ name: 'Ada Lovelace' })
-    expect(found).toEqual([candidate])
-    expect(sentHeaders().get('x-access-code')).toBe('secret-code')
+describe('requests', () => {
+  test('mark every call as coming from the app', async () => {
+    fetchMock.mockResolvedValue(json(200, { candidates: [candidate], search_id: 's1' }))
+    expect(await findCandidates({ name: 'Ada Lovelace' })).toEqual({ candidates: [candidate], search_id: 's1' })
+    expect(sentHeaders().get('x-requested-with')).toBe('profile-scout')
+    expect(sentHeaders().get('x-access-code')).toBeNull()
   })
 
-  test('401 throws AuthError', async () => {
-    fetchMock.mockResolvedValue(json(401, { detail: 'Wrong access code' }))
-    await expect(findCandidates({ name: 'Ada Lovelace' })).rejects.toBeInstanceOf(AuthError)
+  test('401 throws AuthError with the server detail', async () => {
+    fetchMock.mockResolvedValue(json(401, { detail: 'Wrong email or password' }))
+    await expect(login('a@hclguvi.com', 'x')).rejects.toThrow(new AuthError('Wrong email or password'))
   })
 
   test('429 throws ApiError with the server detail', async () => {
@@ -49,26 +41,37 @@ describe('access code', () => {
     await expect(findCandidates({ name: 'Ada Lovelace' })).rejects.toThrow(new ApiError('Busy — try again in a minute'))
   })
 
-  test('checkCode sends the typed code, not the stored one', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
-    expect(await checkCode('typed')).toBe(true)
-    expect(sentHeaders().get('x-access-code')).toBe('typed')
+  test('login posts email and password as JSON', async () => {
+    fetchMock.mockResolvedValue(json(200, { email: 'ada@hclguvi.com' }))
+    expect(await login('ada@hclguvi.com', 'pw')).toEqual({ email: 'ada@hclguvi.com' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/login')
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toEqual({ email: 'ada@hclguvi.com', password: 'pw' })
   })
 
-  test('checkCode is false on 401', async () => {
-    fetchMock.mockResolvedValue(json(401, { detail: 'Wrong access code' }))
-    expect(await checkCode('nope')).toBe(false)
+  test('pinProfile sends the saved search and key', async () => {
+    fetchMock.mockResolvedValue(json(201, { id: 'p1' }))
+    await pinProfile({ searchId: 's1', key: 'k1' })
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toEqual({ search_id: 's1', key: 'k1' })
+  })
+
+  test('saveNote patches the pin', async () => {
+    fetchMock.mockResolvedValue(json(200, { id: 'p1', note: 'hi' }))
+    await saveNote('p/1', 'hi')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/pins/p%2F1')
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('PATCH')
   })
 })
 
 describe('startProfile', () => {
-  test('posts the request, candidate and pdf as a form', async () => {
-    fetchMock.mockResolvedValue(json(202, { job_id: 'j1' }))
+  test('posts the request, candidate, search and pdf as a form', async () => {
+    const started = { job_id: 'j1', search_id: 's1', key: 'k1' }
+    fetchMock.mockResolvedValue(json(202, started))
     const pdf = new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' })
-    expect(await startProfile({ name: 'Ada Lovelace' }, candidate, pdf)).toBe('j1')
+    expect(await startProfile({ name: 'Ada Lovelace' }, candidate, 's1', pdf)).toEqual(started)
     const form = (fetchMock.mock.calls[0][1] as RequestInit).body as FormData
     expect(JSON.parse(form.get('request') as string)).toEqual({ name: 'Ada Lovelace' })
     expect(JSON.parse(form.get('candidate') as string)).toEqual(candidate)
+    expect(form.get('search_id')).toBe('s1')
     expect((form.get('linkedin_pdf') as File).name).toBe('cv.pdf')
   })
 })
@@ -77,7 +80,7 @@ describe('startDocument', () => {
   test('posts the pdf to the documents endpoint', async () => {
     fetchMock.mockResolvedValue(json(202, { job_id: 'j2' }))
     const pdf = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' })
-    expect(await startDocument(pdf)).toBe('j2')
+    expect((await startDocument(pdf)).job_id).toBe('j2')
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/documents$/)
     expect(((fetchMock.mock.calls[0][1] as RequestInit).body as FormData).get('document')).toBeTruthy()
   })

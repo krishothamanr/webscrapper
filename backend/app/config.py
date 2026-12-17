@@ -13,8 +13,13 @@ class Settings(BaseSettings):
     llm_small_model: str = "openai/gpt-oss-20b"
     llm_reasoning_effort: str | None = None
     github_token: str | None = None
-    access_code: str = ""
     origin_secret: str | None = None
+    mongodb_uri: str = "mongodb://localhost:27017"
+    mongodb_db: str = "profile_scout"
+    smtp_user: str = ""
+    smtp_password: str = ""
+    app_url: str = "http://localhost:5173"
+    cookie_secure: bool = True
 
 
 @lru_cache
