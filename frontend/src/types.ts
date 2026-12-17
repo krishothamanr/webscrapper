@@ -13,6 +13,10 @@ export type Candidate = {
   name: string
   headline?: string | null
   location?: string | null
+  role?: string | null
+  company?: string | null
+  education?: string | null
+  about?: string | null
   linkedin_url?: string | null
   github_url?: string | null
   portfolio_url?: string | null
@@ -47,9 +51,17 @@ export type GitHubStats = {
   followers: number
   total_stars: number
   top_languages: string[]
-  confirmed_by: 'you-provided' | 'self-linked' | 'search-match'
+  confirmed_by: 'you-provided' | 'self-linked' | 'links-back' | 'same-email'
   source_url: string
   also: string[]
+}
+
+export type PossibleGitHub = {
+  username: string
+  url: string
+  public_repos: number
+  updated_at: string | null
+  clues: string[]
 }
 
 export type Project = {
@@ -98,6 +110,7 @@ export type Profile = {
   education: Education[]
   skills: Sourced[]
   github: GitHubStats | null
+  possible_github?: PossibleGitHub[]
   projects: Project[]
   other_links: OtherLink[]
   sources: string[]

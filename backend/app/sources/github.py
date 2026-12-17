@@ -48,6 +48,16 @@ class GitHubClient:
         items = self._json("/search/users", q=name, per_page=limit)["items"]
         return [u for u in (self.user(i["login"]) for i in items[:limit]) if u]
 
+    def social_accounts(self, username: str) -> list[str]:
+        r = self._get(f"/users/{username}/social_accounts")
+        return [] if r.status_code == 404 else [a["url"] for a in r.json() if a.get("url")]
+
+    def logins_by_email(self, email: str) -> list[str]:
+        users = self._json("/search/users", q=f"{email} in:email", per_page=3)["items"]
+        commits = self._json("/search/commits", q=f"author-email:{email}", per_page=5)["items"]
+        found = [u["login"] for u in users] + [c["author"]["login"] for c in commits if c.get("author")]
+        return list(dict.fromkeys(found))
+
 
 def summarize(user: dict, repos: list[dict]) -> tuple[GitHubStats, list[Project]]:
     own = [r for r in repos if not r.get("fork")]

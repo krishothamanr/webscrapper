@@ -80,16 +80,27 @@ describe('ProfileView', () => {
     expect(screen.getByRole('link', { name: /ada-old/ }).getAttribute('href')).toBe('https://github.com/ada-old')
   })
 
-  test('GitHub found by search is labelled as a search match', () => {
+  test('GitHub that links back is labelled', () => {
     const profile: Profile = {
       ...minimal,
       github: {
         username: 'ada', url: 'https://github.com/ada', public_repos: 1, followers: 0, total_stars: 0, top_languages: [],
-        confirmed_by: 'search-match', source_url: 'https://github.com/ada', also: [],
+        confirmed_by: 'links-back', source_url: 'https://github.com/ada', also: [],
       },
     }
     render(<ProfileView profile={profile} onNewSearch={() => {}} />)
-    expect(screen.getByText('Search match')).toBeTruthy()
+    expect(screen.getByText('Links back to them')).toBeTruthy()
+  })
+
+  test('unverified GitHub accounts show in their own box with clues', () => {
+    const profile: Profile = {
+      ...minimal,
+      possible_github: [{ username: 'ada9', url: 'https://github.com/ada9', public_repos: 4, updated_at: null, clues: ['name', 'city'] }],
+    }
+    render(<ProfileView profile={profile} onNewSearch={() => {}} />)
+    expect(screen.getByText('Possible GitHub')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /ada9/ }).getAttribute('href')).toBe('https://github.com/ada9')
+    expect(screen.getByText(/4 repos · name, city/)).toBeTruthy()
   })
 
   test('strengths and gaps show the level and cite their sources', () => {

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_model: str = "openai/gpt-oss-120b"
     llm_small_model: str = "openai/gpt-oss-20b"
+    llm_reasoning_effort: str | None = None
     github_token: str | None = None
     access_code: str = ""
     origin_secret: str | None = None

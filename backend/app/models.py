@@ -25,6 +25,10 @@ class Candidate(BaseModel):
     name: Text
     headline: OptText = None
     location: OptText = None
+    role: OptText = None
+    company: OptText = None
+    education: OptText = None
+    about: OptText = None
     linkedin_url: OptText = None
     github_url: OptText = None
     portfolio_url: OptText = None
@@ -66,9 +70,17 @@ class GitHubStats(BaseModel):
     followers: int
     total_stars: int
     top_languages: list[str]
-    confirmed_by: Literal["you-provided", "self-linked", "search-match"] = "search-match"
+    confirmed_by: Literal["you-provided", "self-linked", "links-back", "same-email"] = "self-linked"
     source_url: str = ""
     also: list[str] = []
+
+
+class PossibleGitHub(BaseModel):
+    username: str
+    url: str
+    public_repos: int
+    updated_at: str | None = None
+    clues: list[str]
 
 
 class Project(BaseModel):
@@ -117,6 +129,7 @@ class Profile(BaseModel):
     education: list[Education] = []
     skills: list[Sourced] = []
     github: GitHubStats | None = None
+    possible_github: list[PossibleGitHub] = []
     projects: list[Project] = []
     other_links: list[OtherLink] = []
     sources: list[str] = []

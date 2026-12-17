@@ -18,8 +18,13 @@ RULES = (
 )
 
 GROUP_RULES = (
-    " The input is web search results and GitHub users for a person lookup. Merge results that are the same person, "
-    "rank people by how well they match the given details, return at most 10, and copy URLs exactly as given. "
+    " The input is web search results and GitHub users for a person lookup. Merge web results that are the same person. "
+    "Never put a GitHub user on a web result's row because the names look alike: set `github_url` on a web result only "
+    "when that result's text contains that GitHub URL, or the GitHub user's blog or bio contains that result's URL. "
+    "Every other GitHub user is its own row with only `github_url` set. "
+    "Rank people by how well they match the given details, return at most 10, and copy URLs exactly as given. "
+    "`role` is their current job title and `company` their current employer or college; `education` is their degree and "
+    "college in a few words; `about` is up to 2 short sentences from their About section, in their words. "
     "`why` is one short sentence citing the matching detail. `id` can be any string."
 )
 
@@ -145,14 +150,18 @@ def profile_sources(value) -> set[str]:
 
 
 class LLM:
-    def __init__(self, client: openai.OpenAI, model: str, small_model: str | None = None):
+    def __init__(self, client: openai.OpenAI, model: str, small_model: str | None = None, reasoning_effort: str | None = None):
         self.client = client
         self.model = model
         self.small_model = small_model or model
+        self.reasoning_effort = reasoning_effort
 
     def _complete(self, system: str, user: str, response_format: dict | None = None, model: str | None = None) -> str:
         model = model or self.model
         kw = {"response_format": response_format} if response_format else {}
+        effort = self.reasoning_effort or ("low" if "gpt-oss" in model else None)
+        if effort:
+            kw["reasoning_effort"] = effort
         try:
             r = self.client.chat.completions.create(
                 model=model,

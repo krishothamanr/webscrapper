@@ -173,6 +173,12 @@ def test_gpt_oss_models_think_less():
     assert "reasoning_effort" not in client.calls[1]
 
 
+def test_configured_reasoning_effort_applies_to_any_model():
+    client = FakeClient(parsed(name="Ada"))
+    LLM(client, "qwen", reasoning_effort="none").parse_query("Ada")
+    assert client.calls[0]["reasoning_effort"] == "none"
+
+
 def limit_error():
     return openai.RateLimitError("limit", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None)
 

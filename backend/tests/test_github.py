@@ -107,3 +107,29 @@ def test_username_from_url():
     assert username_from_url("https://gitlab.com/ada") is None
     assert username_from_url("https://github.com/") is None
     assert username_from_url("https://github.com/../admin") is None
+
+
+def test_social_accounts_urls():
+    def handler(req):
+        assert req.url.path == "/users/ada/social_accounts"
+        return httpx.Response(200, json=[{"provider": "linkedin", "url": "https://www.linkedin.com/in/ada"}, {"provider": "generic"}])
+    assert client(handler).social_accounts("ada") == ["https://www.linkedin.com/in/ada"]
+
+
+def test_social_accounts_missing_user():
+    assert client(lambda req: httpx.Response(404)).social_accounts("ghost") == []
+
+
+def test_logins_by_email_searches_users_and_commits():
+    def handler(req):
+        if req.url.path == "/search/users":
+            assert req.url.params["q"] == "ada@x.dev in:email"
+            return httpx.Response(200, json={"items": [{"login": "ada"}]})
+        assert req.url.params["q"] == "author-email:ada@x.dev"
+        return httpx.Response(200, json={"items": [{"author": {"login": "ada"}}, {"author": None}, {"author": {"login": "ada-work"}}]})
+    assert client(handler).logins_by_email("ada@x.dev") == ["ada", "ada-work"]
+
+
+def test_logins_by_email_rejected_query_is_unavailable():
+    with pytest.raises(SourceUnavailable):
+        client(lambda req: httpx.Response(422, json={"message": "Validation Failed"})).logins_by_email("x@y.z")

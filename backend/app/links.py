@@ -14,6 +14,7 @@ ALLOWED_PLATFORMS: dict[str, str] = {
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
 GITHUB_RE = re.compile(r"(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?![\w-])", re.I)
+LINKEDIN_RE = re.compile(r"linkedin\.com/in/([\w%-]+)", re.I)
 GITHUB_RESERVED = {"about", "features", "orgs", "pricing", "settings", "sponsors", "topics", "marketplace", "login", "join"}
 
 
@@ -46,6 +47,20 @@ def github_logins(text: str) -> list[str]:
         if login.casefold() not in GITHUB_RESERVED:
             found.setdefault(login.casefold(), login)
     return list(found.values())
+
+
+def linkedin_slug(url: str | None) -> str | None:
+    m = LINKEDIN_RE.search(url or "")
+    return m.group(1).casefold() if m else None
+
+
+def linkedin_slugs(text: str) -> set[str]:
+    return {s.casefold() for s in LINKEDIN_RE.findall(text)}
+
+
+def pages_login(url: str | None) -> str | None:
+    host = host_of(url) if url else ""
+    return host.removesuffix(".github.io") if host.endswith(".github.io") else None
 
 
 def normalize_name(name: str) -> str:

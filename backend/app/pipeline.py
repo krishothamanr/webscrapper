@@ -2,11 +2,15 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
 
-from app.links import ALLOWED_PLATFORMS, PersonClues, github_logins, harvest_links, host_of, normalize_url, platform_of, search_hit_matches
+from app.links import (
+    ALLOWED_PLATFORMS, PersonClues, github_logins, harvest_links, host_of, linkedin_slug, linkedin_slugs, normalize_name,
+    normalize_url, pages_login, platform_of, search_hit_matches,
+)
 from app.llm import LLM, keep_known_urls, verbatim_or_none
-from app.models import STEP_LABELS, Candidate, Education, Experience, LookupRequest, OtherLink, Profile, Sourced, Step, StepKey
+from app.models import (
+    STEP_LABELS, Candidate, Education, Experience, LookupRequest, OtherLink, PossibleGitHub, Profile, Sourced, Step, StepKey,
+)
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
 from app.sources.github import GitHubClient, summarize, username_from_url
@@ -17,7 +21,9 @@ EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 THIN_DATA = "Not enough data to judge strengths and gaps. Upload their LinkedIn PDF."
 NO_GITHUB = "No GitHub account found"
 PDF_HINT = ". Upload their LinkedIn PDF to check for a linked GitHub."
-SEVERAL_GITHUB = "Several GitHub accounts match this name. Add their GitHub link or upload their LinkedIn PDF."
+EMAIL_CLUE = "same email as their own pages"
+GITHUB_LOGIN_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", re.I)
+NOT_LINKED = "GitHub account with a similar name. Nothing links it to a LinkedIn profile."
 
 
 @dataclass
@@ -49,10 +55,38 @@ def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
         return []
     known = {h.url for h in hits} | {u["html_url"] for u in users} | {u["blog"] for u in users if u.get("blog")}
     texts = {normalize_url(h.url): h.text for h in hits}
+    grouped = _unpair_lookalikes(keep_known_urls(s.llm.group_candidates(req, hits, users), known), texts, users)
     return [
         c.model_copy(update={"linkedin_github": _first_github(texts.get(normalize_url(c.linkedin_url)) if c.linkedin_url else None)})
-        for c in keep_known_urls(s.llm.group_candidates(req, hits, users), known)
+        for c in grouped
     ]
+
+
+def _unpair_lookalikes(cands: list[Candidate], texts: dict[str, str], users: list[dict]) -> list[Candidate]:
+    by_url = {normalize_url(u["html_url"]): u for u in users}
+    solo = {normalize_url(c.github_url) for c in cands if c.github_url and not (c.linkedin_url or c.portfolio_url)}
+    out, extra = [], []
+    for c in cands:
+        web = [normalize_url(u) for u in (c.linkedin_url, c.portfolio_url) if u]
+        if not (c.github_url and web):
+            out.append(c)
+            continue
+        g = normalize_url(c.github_url)
+        login = g.rsplit("/", 1)[-1].casefold()
+        in_text = any(login in {x.casefold() for x in github_logins(texts.get(w, ""))} for w in web)
+        user = by_url.get(g)
+        urls, slugs = _user_links(user) if user else (set(), set())
+        if in_text or set(web) & urls or (linkedin_slug(c.linkedin_url) or "") in slugs:
+            out.append(c)
+            continue
+        out.append(c.model_copy(update={"github_url": None}))
+        if user and g not in solo:
+            solo.add(g)
+            extra.append(Candidate(
+                id=f"gh-{user['login']}", name=user.get("name") or user["login"], location=user.get("location"),
+                company=user.get("company"), github_url=user["html_url"], why=NOT_LINKED,
+            ))
+    return out + extra
 
 
 def _first_github(text: str | None) -> str | None:
@@ -89,52 +123,107 @@ def _add_skills(p: Profile, skills: list[str], source: str) -> None:
             p.skills.append(Sourced(value=sk.strip(), source_url=source))
 
 
-def _github_proof(user: dict, c: Candidate, req: LookupRequest, own: list[tuple[str, str]]) -> Literal["link", "email", "name"] | None:
-    mine = {normalize_url(u) for u in (req.portfolio_url, c.portfolio_url, req.linkedin_url, c.linkedin_url) if u}
-    theirs = {normalize_url(user["blog"])} if user.get("blog") else set()
-    if mine & (theirs | set(harvest_links(user.get("bio") or ""))):
-        return "link"
-    email = (user.get("email") or "").casefold()
-    if email and any(email in {e.casefold() for e in EMAIL_RE.findall(text)} for text, _ in own):
-        return "email"
-    about = " ".join(x for x in (user.get("company"), user.get("location"), user.get("bio")) if x)
-    city = req.city or c.location
-    names = dict.fromkeys((req.name, c.name))
-    if user.get("name") and any(search_hit_matches(PersonClues(n, req.company, city, None, None), user["name"], about) for n in names):
-        return "name"
-    return None
+def _user_links(user: dict, gh: GitHubClient | None = None) -> tuple[set[str], set[str]]:
+    raw = [user.get("blog") or "", *harvest_links(user.get("bio") or ""), *(gh.social_accounts(user["login"]) if gh else [])]
+    urls = {normalize_url(u) for u in raw if u}
+    return urls, linkedin_slugs(" ".join(raw) + " " + (user.get("bio") or ""))
 
 
-def _find_github(c: Candidate, req: LookupRequest, own: list[tuple[str, str]], gh: GitHubClient) -> tuple[dict, str, str, list[str]] | None:
+def _clues(user: dict, c: Candidate, req: LookupRequest) -> list[str]:
+    words = set(re.findall(r"\w+", normalize_name(f"{user.get('name') or ''} {user['login']}")))
+    about = normalize_name(" ".join(x for x in (user.get("company"), user.get("bio")) if x))
+    city = (req.city or c.location or "").split(",")[0]
+    found = []
+    if (tokens := re.findall(r"\w+", normalize_name(c.name))) and all(t in words for t in tokens if len(t) > 1):
+        found.append("name")
+    if city and normalize_name(city) in normalize_name(user.get("location") or ""):
+        found.append("city")
+    if req.company and normalize_name(req.company) in about:
+        found.append("company")
+    return found
+
+
+GitHubFind = tuple[dict, str, str, list[str]]
+
+
+def _pick(accounts: list[tuple[dict, str, str]]) -> GitHubFind:
+    accounts.sort(key=lambda a: -a[0].get("public_repos", 0))
+    (user, how, source), rest = accounts[0], accounts[1:]
+    return user, how, source, [u["html_url"] for u, _, _ in rest]
+
+
+def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]], s: Sources) -> tuple[GitHubFind | None, list[PossibleGitHub]]:
+    gh = s.github
     if req.github_url and (login := username_from_url(req.github_url)) and (user := gh.user(login)):
-        return user, "you-provided", req.github_url, []
+        return (user, "you-provided", req.github_url, []), []
+    mine = {normalize_url(u) for u in (req.portfolio_url, c.portfolio_url, req.linkedin_url, c.linkedin_url) if u}
+    slug = linkedin_slug(req.linkedin_url or c.linkedin_url)
+
     linked = {}
-    for text, source in own:
+    for text, source in trusted:
         for login in github_logins(text):
             linked.setdefault(login.casefold(), (login, source))
-    accounts = [(user, source) for login, source in list(linked.values())[:3] if (user := gh.user(login))]
+    for url in (req.portfolio_url, c.portfolio_url):
+        if login := pages_login(url):
+            linked.setdefault(login.casefold(), (login, normalize_url(url)))
+    accounts = [(user, "self-linked", source) for login, source in list(linked.values())[:3] if (user := gh.user(login))]
     if accounts:
-        accounts.sort(key=lambda a: -a[0].get("public_repos", 0))
-        (user, source), rest = accounts[0], accounts[1:]
-        return user, "self-linked", source, [u["html_url"] for u, _ in rest]
+        return _pick(accounts), []
 
-    def suggested():
-        if (login := username_from_url(c.github_url or "")) and (user := gh.user(login)):
-            yield user
-        yield from gh.search_users(c.name)
+    emails = {e.casefold() for text, _ in trusted for e in EMAIL_RE.findall(text)}
+    leads: dict[str, list[str]] = {}
+    cache: dict[str, dict] = {}
 
-    by_name = {}
-    for user in suggested():
-        how = _github_proof(user, c, req, own)
-        if how == "link":
-            return user, "self-linked", user["html_url"], []
-        if how == "email":
-            return user, "search-match", user["html_url"], []
-        if how == "name":
-            by_name[user["login"].casefold()] = user
-    if len(by_name) > 1:
-        raise Skip(SEVERAL_GITHUB)
-    return next(((u, "search-match", u["html_url"], []) for u in by_name.values()), None)
+    def lead(login: str, clue: str | None = None) -> None:
+        if GITHUB_LOGIN_RE.fullmatch(login):
+            clues = leads.setdefault(login.casefold(), [])
+            if clue and clue not in clues:
+                clues.append(clue)
+
+    for login in github_logins(c.linkedin_github or ""):
+        lead(login, "linked on their LinkedIn page")
+    for e in sorted(emails)[:2]:
+        try:
+            for login in gh.logins_by_email(e):
+                lead(login, EMAIL_CLUE)
+        except SourceUnavailable:
+            pass
+    if slug:
+        for guess in (slug, re.sub(r"[^a-z]", "", slug)):
+            lead(guess, "same username as their LinkedIn")
+        try:
+            hits = s.exa.on_domains(f"linkedin.com/in/{slug}", ["github.com"])
+        except (SourceLimitError, SourceUnavailable):
+            hits = []
+        for h in hits:
+            if slug in h.text.casefold():
+                for login in github_logins(h.url)[:1]:
+                    lead(login, "a GitHub page mentions their LinkedIn")
+    if login := username_from_url(c.github_url or ""):
+        lead(login)
+    for user in gh.search_users(c.name):
+        cache[user["login"].casefold()] = user
+        lead(user["login"])
+
+    confirmed, possible = [], []
+    for key, origin in list(leads.items())[:10]:
+        if not (user := cache.get(key) or gh.user(key)):
+            continue
+        urls, slugs = _user_links(user, gh)
+        email = (user.get("email") or "").casefold()
+        if mine & urls or (slug and slug in slugs):
+            confirmed.append((user, "links-back", user["html_url"]))
+        elif EMAIL_CLUE in origin or (email and email in emails):
+            confirmed.append((user, "same-email", user["html_url"]))
+        elif not (slug and slugs - {slug}) and user.get("public_repos", 0) > 0 and (clues := _clues(user, c, req) + origin):
+            possible.append(PossibleGitHub(
+                username=user["login"], url=user["html_url"], public_repos=user.get("public_repos", 0),
+                updated_at=user.get("updated_at"), clues=clues,
+            ))
+    if confirmed:
+        return _pick(confirmed), []
+    possible.sort(key=lambda g: (-len(g.clues), -g.public_repos))
+    return None, possible[:3]
 
 
 def _collect_sources(value) -> set[str]:
@@ -157,11 +246,11 @@ def build_profile(c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, 
         return st.pages[url]
 
     def github():
-        own = [(text, li_source) for text in (pdf, c.linkedin_github) if text]
+        trusted = [(pdf, li_source)] if pdf else []
         for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url)))):
             if text := page(url):
-                own.append((text, url))
-        found = _find_github(c, req, own, s.github)
+                trusted.append((text, url))
+        found, p.possible_github = _find_github(c, req, trusted, s)
         if not found:
             raise Skip(NO_GITHUB + ("" if linkedin_pdf else PDF_HINT))
         user, how, source, also = found

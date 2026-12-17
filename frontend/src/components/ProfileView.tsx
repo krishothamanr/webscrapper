@@ -45,7 +45,13 @@ function groupBySource(items: Sourced[]) {
   return [...groups]
 }
 
-const PROOF: Record<string, string> = { 'you-provided': 'You gave this', 'self-linked': 'Linked by them', 'search-match': 'Search match' }
+const PROOF: Record<string, string> = {
+  'you-provided': 'You gave this',
+  'self-linked': 'Linked by them',
+  'links-back': 'Links back to them',
+  'same-email': 'Same email',
+  'search-match': 'Search match',
+}
 
 function Proof({ by }: { by: string }) {
   return (
@@ -259,7 +265,9 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
               )}
               {p.github.also.length > 0 && (
                 <div className="mt-3 grid gap-1">
-                  <span className="text-xs text-muted">Also linked</span>
+                  <span className="text-xs text-muted">
+                    This person has {p.github.also.length + 1} GitHub accounts. Also theirs:
+                  </span>
                   {p.github.also.map((u) => (
                     <OutLink key={u} href={u}>
                       {u.replace(/^https:\/\/github\.com\//, '')}
@@ -270,6 +278,21 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
               <div className="mt-3">
                 <SourceLink url={p.github.source_url || p.github.url} />
               </div>
+            </Section>
+          )}
+          {!p.github && (p.possible_github ?? []).length > 0 && (
+            <Section title="Possible GitHub">
+              <p className="text-xs text-skip">Unverified. Nothing links these to this person, so check before using.</p>
+              <ul className="mt-3 flex flex-col gap-3">
+                {(p.possible_github ?? []).map((g) => (
+                  <li key={g.url} className="grid gap-0.5">
+                    <OutLink href={g.url}>{g.username}</OutLink>
+                    <span className="text-xs text-muted">
+                      {g.public_repos} repos{g.updated_at ? ` · active ${month(g.updated_at)}` : ''} · {g.clues.join(', ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </Section>
           )}
           {links.length > 0 && (

@@ -43,7 +43,7 @@ def get_sources() -> Sources:
         exa=ExaClient(http, settings.exa_api_key),
         github=GitHubClient(http, settings.github_token),
         read_page=lambda url: read_page(url, http),
-        llm=LLM(openai.OpenAI(api_key=settings.llm_api_key or "missing", base_url=settings.llm_base_url), settings.llm_model, settings.llm_small_model),
+        llm=LLM(openai.OpenAI(api_key=settings.llm_api_key or "missing", base_url=settings.llm_base_url), settings.llm_model, settings.llm_small_model, settings.llm_reasoning_effort),
     )
 
 

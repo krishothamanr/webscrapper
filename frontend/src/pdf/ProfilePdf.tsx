@@ -27,7 +27,13 @@ const s = StyleSheet.create({
   footer: { position: 'absolute', bottom: 24, left: 48, fontSize: 8, color: MUTED },
 })
 
-const PROOF: Record<string, string> = { 'you-provided': 'You gave this', 'self-linked': 'Linked by them', 'search-match': 'Search match' }
+const PROOF: Record<string, string> = {
+  'you-provided': 'You gave this',
+  'self-linked': 'Linked by them',
+  'links-back': 'Links back to them',
+  'same-email': 'Same email',
+  'search-match': 'Search match',
+}
 
 const hostOf = (url: string) => {
   try {
@@ -141,8 +147,20 @@ export function ProfilePdf({ profile: p }: { profile: Profile }) {
             </View>
             <Text style={s.tiny}>
               {PROOF[g.confirmed_by] ?? g.confirmed_by} ({hostOf(g.source_url || g.url)})
-              {g.also.length > 0 ? `  ·  Also linked: ${g.also.map((u) => u.replace(/^https:\/\/github\.com\//, '')).join(', ')}` : ''}
+              {g.also.length > 0 ? `  ·  ${g.also.length + 1} GitHub accounts, also: ${g.also.map((u) => u.replace(/^https:\/\/github\.com\//, '')).join(', ')}` : ''}
             </Text>
+          </Section>
+        )}
+
+        {!g && (p.possible_github ?? []).length > 0 && (
+          <Section title="Possible GitHub (unverified)">
+            {(p.possible_github ?? []).map((pg) => (
+              <Text key={pg.url} style={s.small}>
+                <Url href={pg.url}>{pg.username}</Url>
+                {'  '}
+                {join([`${pg.public_repos} repos`, pg.clues.join(', ')])}
+              </Text>
+            ))}
           </Section>
         )}
 
