@@ -26,6 +26,7 @@ const field =
 export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [again, setAgain] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,6 +41,7 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
   }
 
   async function submit() {
+    if (newPassword && password !== again) return setError("Passwords don't match.")
     setBusy(true)
     setError(null)
     try {
@@ -123,6 +125,23 @@ export function AuthScreen({ mode, linkToken, notice, onMode, onIn }: Props) {
             className={field}
           />
           {newPassword && <p className="text-xs text-muted">At least 10 characters.</p>}
+        </>
+      )}
+      {newPassword && (
+        <>
+          <label htmlFor="auth-again" className="text-sm font-medium text-soft">
+            Retype password
+          </label>
+          <input
+            id="auth-again"
+            type="password"
+            autoComplete="new-password"
+            required
+            maxLength={128}
+            value={again}
+            onChange={(e) => setAgain(e.target.value)}
+            className={field}
+          />
         </>
       )}
       {error && (

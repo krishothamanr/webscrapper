@@ -21,10 +21,20 @@ describe('AuthScreen', () => {
     const onIn = vi.fn()
     render(<AuthScreen mode="register" onMode={() => {}} onIn={onIn} />)
     await userEvent.type(screen.getByLabelText(/work email/i), 'ada@hclguvi.com')
-    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery{Enter}')
+    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery')
+    await userEvent.type(screen.getByLabelText(/retype password/i), 'correct horse battery{Enter}')
     expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register')
     expect(sentBody()).toEqual({ email: 'ada@hclguvi.com', password: 'correct horse battery' })
     expect(onIn).toHaveBeenCalledWith('ada@hclguvi.com')
+  })
+
+  test('mismatched passwords are stopped before sending', async () => {
+    render(<AuthScreen mode="register" onMode={() => {}} onIn={() => {}} />)
+    await userEvent.type(screen.getByLabelText(/work email/i), 'ada@hclguvi.com')
+    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery')
+    await userEvent.type(screen.getByLabelText(/retype password/i), 'correct horse batteyr{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toBe("Passwords don't match.")
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   test('the reset link page sets the password and logs in', async () => {
@@ -32,7 +42,8 @@ describe('AuthScreen', () => {
     const onIn = vi.fn()
     render(<AuthScreen mode="reset" linkToken="tok" onMode={() => {}} onIn={onIn} />)
     expect(screen.queryByLabelText(/work email/i)).toBeNull()
-    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery{Enter}')
+    await userEvent.type(screen.getByLabelText(/new password/i), 'correct horse battery')
+    await userEvent.type(screen.getByLabelText(/retype password/i), 'correct horse battery{Enter}')
     expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/reset')
     expect(sentBody()).toEqual({ token: 'tok', password: 'correct horse battery' })
     expect(onIn).toHaveBeenCalledWith('ada@hclguvi.com')

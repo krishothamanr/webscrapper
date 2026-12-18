@@ -103,3 +103,22 @@ export const Mark = (p: IconProps) => (
     <path d="M5.8 11.4c.7-1.3 1.6-1.9 2.7-1.9s2 .6 2.7 1.9" />
   </svg>
 )
+
+export const Clock = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="8" cy="8" r="5.75" />
+    <path d="M8 4.75V8l2.25 1.5" />
+  </svg>
+)
+
+export const Pin = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M5.5 2.5h5M6.25 2.5v3.75L4 9.25h8l-2.25-3V2.5M8 9.25v4.25" />
+  </svg>
+)
+
+export const LogOut = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M6.5 2.75H4.25a1.5 1.5 0 0 0-1.5 1.5v7.5a1.5 1.5 0 0 0 1.5 1.5H6.5M10.5 5.25 13.25 8l-2.75 2.75M13.25 8H6.25" />
+  </svg>
+)

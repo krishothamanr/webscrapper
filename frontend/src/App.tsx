@@ -24,6 +24,7 @@ import { Chevron, Mark } from './components/icons'
 import { ProfileView } from './components/ProfileView'
 import { ProgressSteps } from './components/ProgressSteps'
 import { SearchForm } from './components/SearchForm'
+import { Sidebar, type Tab } from './components/Sidebar'
 import { Thinking } from './components/Thinking'
 import { WakeBanner, type ServerState } from './components/WakeBanner'
 import { shouldAutoBuild } from './lib'
@@ -33,9 +34,6 @@ type Screen = 'checking' | 'landing' | 'auth' | 'form' | 'candidates' | 'buildin
 type View = { profile: Profile; from: 'search' | 'history' | 'pinned'; saved?: SavedProfile; pinId?: string }
 
 const BACK = { search: 'Back to results', history: 'Back to history', pinned: 'Back to pinned' } as const
-
-const navButton =
-  'rounded-full border border-white/15 px-3.5 py-1.5 text-sm text-soft transition-colors hover:border-white/35 hover:text-ink'
 
 function linkFromUrl(): { mode: 'reset'; token: string } | null {
   const path = window.location.pathname.replace(/\/+$/, '')
@@ -265,10 +263,13 @@ export default function App() {
     }
   }
 
-  function goTo(s: 'history' | 'pinned') {
+  const tab: Tab = screen === 'history' || screen === 'pinned' ? screen : screen === 'profile' && view && view.from !== 'search' ? view.from : 'search'
+
+  function goTo(t: Tab) {
+    if (t === 'search' && (screen === 'building' || screen === 'form')) return
     run.current++
     setError(null)
-    setScreen(s)
+    setScreen(t === 'search' ? (hasResults ? 'candidates' : 'form') : t)
   }
 
   function refine() {
@@ -278,29 +279,24 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className={`flex min-h-dvh flex-col ${user ? 'lg:h-dvh' : ''}`}>
       <Backdrop />
       <WakeBanner state={server} onRetry={boot} />
+      <div
+        className={`flex flex-1 flex-col ${
+          user ? 'lg:m-3 lg:min-h-0 lg:flex-row lg:overflow-hidden lg:rounded-2xl lg:border lg:border-line-strong lg:bg-night/80 lg:shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]' : ''
+        }`}
+      >
+      {user ? (
+        <Sidebar active={tab} user={user} onTab={goTo} onNewSearch={startOver} onLogOut={() => void logOut()} />
+      ) : (
       <div className="border-b border-white/[0.07]">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-        <button type="button" onClick={user ? startOver : () => setScreen('landing')} className="flex items-center gap-2 text-ink">
+        <button type="button" onClick={() => setScreen('landing')} className="flex items-center gap-2 text-ink">
           <Mark className="text-glow" />
           <span className="text-[17px] font-semibold tracking-tight">Profile Scout</span>
         </button>
-        {user && (
-          <nav aria-label="Account" className="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={() => goTo('history')} className={navButton} aria-current={screen === 'history' ? 'page' : undefined}>
-              History
-            </button>
-            <button type="button" onClick={() => goTo('pinned')} className={navButton} aria-current={screen === 'pinned' ? 'page' : undefined}>
-              Pinned
-            </button>
-            <button type="button" onClick={() => void logOut()} className={navButton} title={user}>
-              Log out
-            </button>
-          </nav>
-        )}
-        {!user && screen !== 'checking' && (
+        {screen !== 'checking' && (
           <nav aria-label="Account" className="flex items-center gap-1 sm:gap-3">
             <button type="button" onClick={() => openAuth('login')} className="px-2 py-1.5 text-sm font-medium text-ice transition-colors hover:text-ink">
               Sign in
@@ -317,8 +313,14 @@ export default function App() {
         )}
       </header>
       </div>
+      )}
 
-      <main className={`mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8 ${screen === 'landing' ? '' : 'pt-6 pb-16'}`}>
+      <main
+        className={`mx-auto w-full min-w-0 flex-1 px-5 sm:px-8 ${
+          user ? 'pt-6 pb-16 lg:overflow-y-auto lg:px-10 lg:pt-10' : screen === 'landing' ? 'max-w-6xl' : 'max-w-6xl pt-6 pb-16'
+        }`}
+      >
+        <div className={user ? 'mx-auto w-full max-w-5xl' : 'contents'}>
         {screen === 'landing' && (
           <Landing
             onStart={(typed) => {
@@ -462,7 +464,9 @@ export default function App() {
             }
           />
         )}
+        </div>
       </main>
+      </div>
     </div>
   )
 }
