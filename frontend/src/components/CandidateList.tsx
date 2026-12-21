@@ -64,9 +64,10 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
         <button
           type="button"
           onClick={onRefine}
-          className="rounded-full border border-white/20 px-4 py-2 text-sm font-medium text-soft transition-colors hover:border-white/40 hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/20 py-2 pr-4 pl-3 text-sm font-medium text-soft transition-colors hover:border-white/40 hover:text-ink"
         >
-          None of these, refine
+          <ArrowRight className="rotate-180" />
+          Back
         </button>
       </div>
 

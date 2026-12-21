@@ -45,10 +45,10 @@ describe('CandidateList', () => {
     expect(screen.getByText(/no match for/i)).toBeTruthy()
   })
 
-  test('none of these returns to the form', async () => {
+  test('Back returns to the form', async () => {
     const onRefine = vi.fn()
     render(<CandidateList candidates={[ada]} onPick={() => {}} onRefine={onRefine} />)
-    await userEvent.click(screen.getByRole('button', { name: 'None of these, refine' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(onRefine).toHaveBeenCalledOnce()
   })
 
