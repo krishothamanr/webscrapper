@@ -1,7 +1,7 @@
 import { pdf } from '@react-pdf/renderer'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Profile } from '../types'
-import { ProfilePdf, downloadProfilePdf } from './ProfilePdf'
+import { ProfilePdf, downloadProfilePdf, photoData } from './ProfilePdf'
 
 const minimal: Profile = {
   name: 'Ada',
@@ -79,6 +79,17 @@ describe('ProfilePdf', () => {
     }
     const [without, withIt] = await Promise.all([render(full), render({ ...full, analysis })])
     expect(withIt.size).toBeGreaterThan(without.size)
+  })
+
+  test('photoData leaves the photo out when it cannot be fetched or is not jpeg/png', async () => {
+    expect(await photoData(null)).toBeUndefined()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('blocked')))
+    expect(await photoData('https://media.licdn.com/p.jpg')).toBeUndefined()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x', { headers: { 'content-type': 'image/webp' } })))
+    expect(await photoData('https://media.licdn.com/p.webp')).toBeUndefined()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x', { headers: { 'content-type': 'image/jpeg' } })))
+    expect(await photoData('https://media.licdn.com/p.jpg')).toBe('data:image/jpeg;base64,eA==')
+    vi.unstubAllGlobals()
   })
 
   test('downloads as <slug>-profile.pdf', async () => {

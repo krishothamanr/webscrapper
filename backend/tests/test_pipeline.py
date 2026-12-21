@@ -5,7 +5,7 @@ import pytest
 from fpdf import FPDF
 
 from app.llm import EducationFact, ExperienceFact, LinkedInFacts, PortfolioFacts
-from app.models import Analysis, Candidate, LookupRequest, Point
+from app.models import Analysis, Candidate, Education, Experience, LookupRequest, Point
 from app.pipeline import Sources, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
@@ -32,6 +32,17 @@ class FakeExa:
         if self.error:
             raise self.error
         return self._domains
+
+
+class FakeGoogle:
+    def __init__(self, hits=(), error=None):
+        self.hits, self.error, self.queries = list(hits), error, []
+
+    def search(self, query):
+        self.queries.append(query)
+        if self.error:
+            raise self.error
+        return self.hits
 
 
 ADA_SOCIAL = {"ada": ["https://www.linkedin.com/in/ada"]}
@@ -98,9 +109,9 @@ ANALYSIS = Analysis(
 THIN = "Not enough data to judge strengths and gaps. Search again with their resume or LinkedIn PDF attached."
 
 
-def sources(exa=None, github=None, pages=None, llm=None):
+def sources(exa=None, github=None, pages=None, llm=None, google=None):
     pages = pages or {}
-    return Sources(exa=exa or FakeExa(), github=github or FakeGitHub(), read_page=lambda url: pages.get(url), llm=llm or FakeLLM())
+    return Sources(exa=exa or FakeExa(), github=github or FakeGitHub(), read_page=lambda url: pages.get(url), llm=llm or FakeLLM(), google=google)
 
 
 def make_pdf(text):
@@ -154,6 +165,35 @@ def test_find_candidates_survives_one_source_down():
 def test_find_candidates_all_sources_down_raises():
     with pytest.raises(SourceLimitError):
         find_candidates(REQ, sources(exa=FakeExa(error=SourceLimitError("Exa")), github=FakeGitHub(error=SourceUnavailable("GitHub", "x"))))
+
+
+class RecordingLLM(FakeLLM):
+    def group_candidates(self, req, hits, users):
+        self.hits = hits
+        return self.groups
+
+
+def test_find_candidates_adds_google_hits_exa_missed():
+    exa_hit = SearchHit("https://linkedin.com/in/ada", "Ada Lovelace", "Exa text")
+    google = FakeGoogle(hits=[SearchHit("https://linkedin.com/in/ada", "Ada", "dup"), SearchHit("https://linkedin.com/in/rithika", "Rithika", "CIT")])
+    llm = RecordingLLM(groups=[Candidate(id="z", name="Rithika", linkedin_url="https://linkedin.com/in/rithika", why="w")])
+    out = find_candidates(REQ, sources(exa=FakeExa(people=[exa_hit]), llm=llm, google=google))
+    assert [h.text for h in llm.hits] == ["Exa text", "CIT"]
+    assert google.queries == ["Ada Lovelace Infosys Chennai"]
+    assert out[0].linkedin_url == "https://linkedin.com/in/rithika"
+
+
+def test_find_candidates_google_alone_is_enough():
+    google = FakeGoogle(hits=[SearchHit("https://linkedin.com/in/rithika", "Rithika", "CIT")])
+    llm = FakeLLM(groups=[Candidate(id="z", name="Rithika", linkedin_url="https://linkedin.com/in/rithika", why="w")])
+    s = sources(exa=FakeExa(error=SourceLimitError("Exa")), github=FakeGitHub(error=SourceUnavailable("GitHub", "x")), llm=llm, google=google)
+    assert find_candidates(REQ, s)[0].linkedin_url == "https://linkedin.com/in/rithika"
+
+
+def test_find_candidates_all_three_down_raises():
+    s = sources(exa=FakeExa(error=SourceLimitError("Exa")), github=FakeGitHub(error=SourceUnavailable("GitHub", "x")), google=FakeGoogle(error=SourceLimitError("Google")))
+    with pytest.raises(SourceLimitError):
+        find_candidates(REQ, s)
 
 
 def test_build_profile_full():
@@ -516,3 +556,53 @@ def test_document_mode_never_name_searches_with_placeholder():
     c, req = candidate_from_document("Some resume text without links " * 3)
     p = build_profile(c, req, make_pdf("Some resume text without links " * 3), sources(github=NoSearch(users={}, social={}), llm=llm), lambda st: None, from_document=True)
     assert p.github is None and "Couldn't find their name in the PDF" in p.notes
+
+
+SALEM = [Education(school="Government College of Engineering, Salem", degree="BE", start="2019", end="2023", source_url="https://linkedin.com/in/ada")]
+SATURAM = [Experience(title="Big Data Engineer", company="Saturam", start="Aug 2023", end="Present", source_url="https://linkedin.com/in/ada")]
+
+
+def test_find_candidates_attaches_linkedin_history_from_search():
+    hit = SearchHit("https://linkedin.com/in/ada", "Ada", "text", SATURAM, SALEM)
+    invented = [Education(school="Made Up", source_url="https://linkedin.com/in/x")]
+    llm = FakeLLM(groups=[
+        Candidate(id="a", name="Ada", linkedin_url="https://www.linkedin.com/in/ada/", why="w"),
+        Candidate(id="b", name="Other", github_url="https://github.com/ada", why="w", education=invented),
+    ])
+    out = find_candidates(REQ, sources(exa=FakeExa(people=[hit]), github=FakeGitHub(found=[USER]), llm=llm))
+    assert out[0].education == SALEM and out[0].experience == SATURAM
+    assert out[1].education == []
+
+
+def test_build_profile_uses_search_history_without_pdf():
+    c = ADA.model_copy(update={"education": SALEM, "experience": SATURAM})
+    p, _ = run(c, REQ, sources(github=FakeGitHub(user=None)))
+    assert p.education == SALEM and p.experience == SATURAM
+    assert "Work and education from LinkedIn search data. Search again with their resume or LinkedIn PDF attached for skills and full details." in p.notes
+
+
+LI_PHOTO = "https://media.licdn.com/dms/image/v2/X/profile-displayphoto-scale_200_200/0/1"
+GH_PHOTO = "https://avatars.githubusercontent.com/u/1?v=4"
+
+
+def test_find_candidates_photo_from_linkedin_then_github():
+    hit = SearchHit("https://linkedin.com/in/ada", "Ada", "text", photo=LI_PHOTO)
+    llm = FakeLLM(groups=[
+        Candidate(id="a", name="Ada", linkedin_url="https://linkedin.com/in/ada", why="w"),
+        Candidate(id="b", name="Ada", github_url="https://github.com/ada", why="w"),
+    ])
+    out = find_candidates(REQ, sources(exa=FakeExa(people=[hit]), github=FakeGitHub(found=[USER | {"avatar_url": GH_PHOTO}]), llm=llm))
+    assert [c.photo_url for c in out] == [LI_PHOTO, GH_PHOTO]
+
+
+def test_photo_url_only_from_known_image_hosts():
+    assert Candidate(id="a", name="Ada", why="w", photo_url="https://evil.example/x.png").photo_url is None
+    assert Candidate(id="a", name="Ada", why="w", photo_url="http://media.licdn.com/x").photo_url is None
+    assert Candidate(id="a", name="Ada", why="w", photo_url=LI_PHOTO).photo_url == LI_PHOTO
+
+
+def test_build_profile_keeps_photo_or_uses_github_avatar():
+    p, _ = run(ADA.model_copy(update={"photo_url": LI_PHOTO}), REQ, sources(github=FakeGitHub(user=None)))
+    assert p.photo_url == LI_PHOTO
+    p, _ = run(ADA, REQ, sources(github=FakeGitHub(user=USER | {"avatar_url": GH_PHOTO})))
+    assert p.github and p.photo_url == GH_PHOTO

@@ -3,6 +3,7 @@ from app.links import (
     PersonClues,
     harvest_links,
     normalize_url,
+    org_mentioned,
     platform_of,
     search_hit_matches,
 )
@@ -60,3 +61,25 @@ def test_search_hit_matches_no_clues_given():
 def test_search_hit_matches_city_from_full_linkedin_location():
     clues = PersonClues("Krishothaman", None, "Chennai, Tamil Nadu, India (IN)", None, None)
     assert search_hit_matches(clues, "Krishothaman", "Chennai https://krishothaman.vercel.app/")
+
+
+def test_org_mentioned_understands_short_forms():
+    page = "Bachelor of Engineering at Government College of Engineering, Salem"
+    assert org_mentioned("govt college of engg", page)
+    assert org_mentioned("Government College of Engineering", "Govt. College of Engg, Salem")
+
+
+def test_org_mentioned_matches_acronym_of_capitalised_words():
+    assert org_mentioned("CIT", "Student at Chennai Institute of Technology")
+    assert not org_mentioned("CIT", "computer IT topics in chennai")
+    assert org_mentioned("CIT Chennai", "Student at Chennai Institute of Technology, Chennai")
+    assert not org_mentioned("CIT Coimbatore", "Student at Chennai Institute of Technology, Chennai")
+
+
+def test_org_mentioned_needs_whole_words():
+    assert org_mentioned("Zoho", "Engineer at Zoho Corp")
+    assert not org_mentioned("Zoho", "zohocorp")
+
+
+def test_search_hit_matches_college_short_form():
+    assert search_hit_matches(clues("Roshini M", company="govt college of engg"), "Roshini M", "Government College of Engineering, Salem")

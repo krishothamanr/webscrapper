@@ -18,6 +18,7 @@ from app.pipeline import Sources, build_profile, candidate_from_document, find_c
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
 from app.sources.github import GitHubClient
+from app.sources.google import GoogleClient
 from app.sources.linkedin_pdf import pdf_text
 from app.sources.reader import read_page
 
@@ -39,6 +40,7 @@ def get_sources() -> Sources:
         github=GitHubClient(http, settings.github_token),
         read_page=lambda url: read_page(url, http),
         llm=LLM(openai.OpenAI(api_key=settings.llm_api_key or "missing", base_url=settings.llm_base_url), settings.llm_model, settings.llm_small_model, settings.llm_reasoning_effort),
+        google=GoogleClient(http, settings.serper_api_key) if settings.serper_api_key else None,
     )
 
 

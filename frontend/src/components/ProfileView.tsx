@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Analysis, Point, Profile, Sourced } from '../types'
+import { Avatar } from './Avatar'
 import { ArrowUpRight, Download, Spinner } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
@@ -152,7 +153,10 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
       <header className="glow-card relative overflow-hidden rounded-[28px] px-7 py-9 sm:px-10">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-2xl">
-            <h2 className="text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">{p.name}</h2>
+            <div className="flex items-center gap-5">
+              <Avatar name={p.name} url={p.photo_url} className="size-20 text-2xl" />
+              <h2 className="text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">{p.name}</h2>
+            </div>
             {p.headline && (
               <p className="mt-3 text-lg text-soft">
                 {p.headline.value} <SourceLink url={p.headline.source_url} />

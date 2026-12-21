@@ -148,6 +148,13 @@ def test_parse_query_returns_lookup_request():
     assert text in client.calls[0]["messages"][1]["content"]
 
 
+def test_parse_rules_ask_for_short_forms_in_full():
+    client = FakeClient(parsed(name="Roshini", company="Government College of Engineering"))
+    LLM(client, "m").parse_query("roshini studied at govt college of engg")
+    system = client.calls[0]["messages"][0]["content"]
+    assert "govt or gov -> Government" in system and "never expand" not in system
+
+
 def test_parse_query_drops_links_not_in_text():
     client = FakeClient(parsed(name="Ada", github_url="https://github.com/ada", linkedin_url="https://linkedin.com/in/made-up"))
     req = LLM(client, "m").parse_query("Ada github.com/ada")
@@ -193,3 +200,18 @@ def test_falls_back_to_small_model_when_big_model_is_out():
 def test_limit_on_both_models_raises():
     with pytest.raises(SourceLimitError):
         LLM(FakeClient(limit_error(), limit_error()), "big", small_model="small").extract_portfolio("text")
+
+
+def test_group_candidates_sends_history_but_schema_hides_it():
+    from app.models import Education, Experience
+    from app.sources.exa import SearchHit
+    src = "https://linkedin.com/in/r"
+    hit = SearchHit(src, "Roshini M", "x" * 2000, [Experience(title="Engineer", company="Saturam", start="Aug 2023", end="Present", source_url=src)],
+                    [Education(school="Government College of Engineering, Salem", degree="BE", start="2019", end="2023", source_url=src)])
+    client = FakeClient(json.dumps({"candidates": []}))
+    LLM(client, "m").group_candidates(LookupRequest(name="Roshini"), [hit], [])
+    sent = json.loads(client.calls[0]["messages"][1]["content"])["search_results"][0]
+    assert sent["work"] == ["Engineer at Saturam (Aug 2023 - Present)"]
+    assert sent["education"] == ["Government College of Engineering, Salem, BE, 2019-2023"]
+    schema = json.dumps(client.calls[0]["response_format"])
+    assert "education" not in schema and "experience" not in schema

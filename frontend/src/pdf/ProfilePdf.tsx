@@ -1,4 +1,4 @@
-import { Document, Link, Page, StyleSheet, Text, View, pdf } from '@react-pdf/renderer'
+import { Document, Image, Link, Page, StyleSheet, Text, View, pdf } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
 import { slug } from '../lib'
 import type { Point, Profile } from '../types'
@@ -12,6 +12,8 @@ const BLUE = '#2b55e6'
 const s = StyleSheet.create({
   page: { paddingTop: 44, paddingBottom: 56, paddingHorizontal: 48, fontFamily: 'Helvetica', fontSize: 10, color: INK, lineHeight: 1.45 },
   name: { fontFamily: 'Helvetica-Bold', fontSize: 22, letterSpacing: -0.3, lineHeight: 1.15 },
+  top: { flexDirection: 'row', alignItems: 'center' },
+  photo: { width: 56, height: 56, borderRadius: 28, marginRight: 14, objectFit: 'cover' },
   headline: { fontSize: 11.5, color: SOFT, marginTop: 6 },
   meta: { fontSize: 9.5, color: SOFT, marginTop: 6 },
   links: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 },
@@ -85,7 +87,8 @@ function Points({ title, items }: { title: string; items: Point[] }) {
   )
 }
 
-export function ProfilePdf({ profile: p }: { profile: Profile }) {
+/** `photo` is a data: URL, so the PDF carries the image and still shows it offline. */
+export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: string }) {
   const links = [
     p.github_url && ['GitHub', p.github_url],
     p.linkedin_url && ['LinkedIn', p.linkedin_url],
@@ -98,8 +101,13 @@ export function ProfilePdf({ profile: p }: { profile: Profile }) {
   return (
     <Document title={`${p.name} - Profile`} author="Profile Scout" creator="Profile Scout">
       <Page size="A4" style={s.page}>
-        <Text style={s.name}>{p.name}</Text>
-        {p.headline && <Text style={s.headline}>{p.headline.value}</Text>}
+        <View style={s.top}>
+          {photo && <Image src={photo} style={s.photo} />}
+          <View style={{ flex: 1 }}>
+            <Text style={s.name}>{p.name}</Text>
+            {p.headline && <Text style={s.headline}>{p.headline.value}</Text>}
+          </View>
+        </View>
         {(p.location || p.email || p.phone) && <Text style={s.meta}>{join([p.location?.value, p.email?.value, p.phone?.value])}</Text>}
         {links.length > 0 && (
           <View style={s.links}>
@@ -259,8 +267,23 @@ export function ProfilePdf({ profile: p }: { profile: Profile }) {
   )
 }
 
+/** Fetch the photo as a data: URL; a missing or blocked photo just leaves it out of the PDF. */
+export async function photoData(url?: string | null): Promise<string | undefined> {
+  if (!url) return undefined
+  try {
+    const r = await fetch(url, { referrerPolicy: 'no-referrer' })
+    const blob = await r.blob()
+    if (!r.ok || !['image/jpeg', 'image/png'].includes(blob.type)) return undefined
+    let bin = ''
+    for (const b of new Uint8Array(await blob.arrayBuffer())) bin += String.fromCharCode(b)
+    return `data:${blob.type};base64,${btoa(bin)}`
+  } catch {
+    return undefined
+  }
+}
+
 export async function downloadProfilePdf(profile: Profile) {
-  const blob = await pdf(<ProfilePdf profile={profile} />).toBlob()
+  const blob = await pdf(<ProfilePdf profile={profile} photo={await photoData(profile.photo_url)} />).toBlob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

@@ -1,9 +1,24 @@
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic.json_schema import SkipJsonSchema
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 OptText = Annotated[Text | None, BeforeValidator(lambda v: (v.strip() or None) if isinstance(v, str) else v)]
+
+PHOTO_HOSTS = {"media.licdn.com", "avatars.githubusercontent.com"}
+
+
+def safe_photo(v: object) -> str | None:
+    """Keep only https photo links on LinkedIn's or GitHub's image hosts; anything else becomes no photo."""
+    if not isinstance(v, str) or len(v) > 1000:
+        return None
+    u = urlsplit(v)
+    return v if u.scheme == "https" and u.hostname in PHOTO_HOSTS else None
+
+
+PhotoUrl = Annotated[str | None, BeforeValidator(safe_photo)]
 
 
 class LookupRequest(BaseModel):
@@ -18,24 +33,6 @@ class LookupRequest(BaseModel):
 
 class SearchText(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
-
-
-class Candidate(BaseModel):
-    id: str
-    name: Text
-    headline: OptText = None
-    location: OptText = None
-    linkedin_url: OptText = None
-    github_url: OptText = None
-    portfolio_url: OptText = None
-    linkedin_github: OptText = None
-    why: Text
-    pinned: bool = False
-
-
-class CandidatesResponse(BaseModel):
-    candidates: list[Candidate]
-    search_id: str
 
 
 class Sourced(BaseModel):
@@ -58,6 +55,28 @@ class Education(BaseModel):
     start: str | None = None
     end: str | None = None
     source_url: str
+
+
+class Candidate(BaseModel):
+    id: str
+    name: Text
+    headline: OptText = None
+    location: OptText = None
+    linkedin_url: OptText = None
+    github_url: OptText = None
+    portfolio_url: OptText = None
+    linkedin_github: OptText = None
+    why: Text
+    # Filled from search data after the LLM groups results, never by the LLM.
+    experience: SkipJsonSchema[list[Experience]] = []
+    education: SkipJsonSchema[list[Education]] = []
+    photo_url: SkipJsonSchema[PhotoUrl] = None
+    pinned: bool = False
+
+
+class CandidatesResponse(BaseModel):
+    candidates: list[Candidate]
+    search_id: str
 
 
 class GitHubStats(BaseModel):
@@ -113,6 +132,7 @@ class Analysis(BaseModel):
 
 class Profile(BaseModel):
     name: str
+    photo_url: PhotoUrl = None
     headline: Sourced | None = None
     location: Sourced | None = None
     email: Sourced | None = None

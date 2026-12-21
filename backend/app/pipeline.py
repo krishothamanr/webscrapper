@@ -5,15 +5,16 @@ from dataclasses import dataclass, field
 
 from app.links import (
     ALLOWED_PLATFORMS, PersonClues, github_logins, harvest_links, host_of, linkedin_slug, linkedin_slugs, normalize_name,
-    normalize_url, pages_login, platform_of, search_hit_matches,
+    normalize_url, org_mentioned, pages_login, platform_of, search_hit_matches,
 )
 from app.llm import LLM, keep_known_urls, verbatim_or_none
 from app.models import (
-    STEP_LABELS, Candidate, Education, Experience, LookupRequest, OtherLink, PossibleGitHub, Profile, Sourced, Step, StepKey,
+    STEP_LABELS, Candidate, Education, Experience, LookupRequest, OtherLink, PossibleGitHub, Profile, Sourced, Step, StepKey, safe_photo,
 )
 from app.sources.errors import SourceLimitError, SourceUnavailable
-from app.sources.exa import ExaClient
+from app.sources.exa import ExaClient, SearchHit
 from app.sources.github import GitHubClient, summarize, username_from_url
+from app.sources.google import GoogleClient
 from app.sources.linkedin_pdf import pdf_text
 
 NOT_PORTFOLIO = {"linkedin.com", "github.com", *ALLOWED_PLATFORMS}
@@ -34,6 +35,7 @@ class Sources:
     github: GitHubClient
     read_page: Callable[[str], str | None]
     llm: LLM
+    google: GoogleClient | None = None
 
 
 def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
@@ -43,25 +45,51 @@ def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
             portfolio_url=req.portfolio_url, why="Link you provided", pinned=True,
         )]
     query = " ".join(x for x in (req.name, req.role, req.company, req.city) if x)
+    fetches = [lambda: s.exa.people(query), lambda: s.github.search_users(req.name)]
+    if s.google:
+        fetches.append(lambda: s.google.search(" ".join(x for x in (req.name, req.company, req.city) if x)))
     results, errors = [], []
-    for fetch in (lambda: s.exa.people(query), lambda: s.github.search_users(req.name)):
+    for fetch in fetches:
         try:
             results.append(fetch())
         except (SourceLimitError, SourceUnavailable) as e:
             results.append([])
             errors.append(e)
-    if len(errors) == 2:
+    if len(errors) == len(fetches):
         raise errors[0]
-    hits, users = results
+    hits, users = results[0], results[1]
+    if s.google:
+        hits = _merge_hits(hits, results[2])
     if not hits and not users:
         return []
     known = {h.url for h in hits} | {u["html_url"] for u in users} | {u["blog"] for u in users if u.get("blog")}
     texts = {normalize_url(h.url): h.text for h in hits}
-    grouped = _unpair_lookalikes(keep_known_urls(s.llm.group_candidates(req, hits, users), known), texts, users)
+    grouped = _with_history(_unpair_lookalikes(keep_known_urls(s.llm.group_candidates(req, hits, users), known), texts, users), hits, users)
     return [
         c.model_copy(update={"linkedin_github": _first_github(texts.get(normalize_url(c.linkedin_url)) if c.linkedin_url else None)})
         for c in grouped
     ]
+
+
+def _with_history(cands: list[Candidate], hits: list[SearchHit], users: list[dict]) -> list[Candidate]:
+    """Copy LinkedIn history and a photo from the search data onto each candidate (the LLM never sets these)."""
+    by_url = {normalize_url(h.url): h for h in hits}
+    avatars = {normalize_url(u["html_url"]): u.get("avatar_url") for u in users if u.get("html_url")}
+    out = []
+    for c in cands:
+        hit = by_url.get(normalize_url(c.linkedin_url)) if c.linkedin_url else None
+        avatar = avatars.get(normalize_url(c.github_url)) if c.github_url else None
+        out.append(c.model_copy(update={
+            "experience": hit.experience if hit else [],
+            "education": hit.education if hit else [],
+            "photo_url": safe_photo((hit and hit.photo) or avatar),
+        }))
+    return out
+
+
+def _merge_hits(first: list[SearchHit], more: list[SearchHit]) -> list[SearchHit]:
+    seen = {normalize_url(h.url) for h in first}
+    return first + [h for h in more if normalize_url(h.url) not in seen]
 
 
 def _unpair_lookalikes(cands: list[Candidate], texts: dict[str, str], users: list[dict]) -> list[Candidate]:
@@ -133,14 +161,14 @@ def _user_links(user: dict, gh: GitHubClient | None = None) -> tuple[set[str], s
 
 def _clues(user: dict, c: Candidate, req: LookupRequest) -> list[str]:
     words = set(re.findall(r"\w+", normalize_name(f"{user.get('name') or ''} {user['login']}")))
-    about = normalize_name(" ".join(x for x in (user.get("company"), user.get("bio")) if x))
+    about = " ".join(x for x in (user.get("company"), user.get("bio")) if x)
     city = (req.city or c.location or "").split(",")[0]
     found = []
     if (tokens := re.findall(r"\w+", normalize_name(c.name))) and all(t in words for t in tokens if len(t) > 1):
         found.append("name")
     if city and normalize_name(city) in normalize_name(user.get("location") or ""):
         found.append("city")
-    if req.company and normalize_name(req.company) in about:
+    if req.company and org_mentioned(req.company, about):
         found.append("company")
     return found
 
@@ -246,7 +274,7 @@ def build_profile(
     c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
     from_document: bool = False,
 ) -> Profile:
-    p = Profile(name=c.name, linkedin_url=c.linkedin_url)
+    p = Profile(name=c.name, linkedin_url=c.linkedin_url, photo_url=c.photo_url)
     st = _State()
     li_source = c.linkedin_url or "uploaded PDF"
     pdf = pdf_text(linkedin_pdf) if linkedin_pdf else None
@@ -270,6 +298,7 @@ def build_profile(
         stats, p.projects = summarize(user, s.github.repos(st.username))
         p.github = stats.model_copy(update={"confirmed_by": how, "source_url": source, "also": also})
         p.github_url = url
+        p.photo_url = p.photo_url or safe_photo(user.get("avatar_url"))
         st.blog = user.get("blog") or None
         if user.get("location"):
             p.location = Sourced(value=user["location"], source_url=url)
@@ -284,6 +313,9 @@ def build_profile(
                 raise Skip("No LinkedIn profile found")
             if c.headline:
                 p.headline = Sourced(value=c.headline, source_url=c.linkedin_url)
+            if c.experience or c.education:
+                p.experience, p.education = c.experience, c.education
+                return f"Work and education from LinkedIn search data. {PDF_AGAIN} for skills and full details."
             return f"Headline only. {PDF_AGAIN} for full history."
         text = pdf
         if not text:

@@ -68,6 +68,38 @@ def normalize_name(name: str) -> str:
     return " ".join(plain.replace(".", "").split())
 
 
+SHORT_FORMS = {
+    "govt": "government", "gov": "government", "engg": "engineering", "engineeering": "engineering", "univ": "university",
+    "inst": "institute", "clg": "college", "coll": "college", "tech": "technology", "&": "and",
+}
+ACRONYM_SKIP = {"of", "and", "the", "for", "in", "at", "&"}
+
+
+def _org_words(text: str) -> list[str]:
+    return [SHORT_FORMS.get(w, w) for w in re.findall(r"\w+|&", normalize_name(text))]
+
+
+def org_mentioned(org: str, text: str) -> bool:
+    """Whether `text` names the organisation `org`, allowing short forms (Govt, Engg) and acronyms (CIT)."""
+    want = _org_words(org)
+    if not want:
+        return False
+    have = _org_words(text)
+    if f" {' '.join(want)} " in f" {' '.join(have)} ":
+        return True
+    words = [w for w in re.findall(r"[^\W\d_]+", text) if w.casefold() not in ACRONYM_SKIP]
+
+    def acronym_in_text(a: str) -> bool:
+        n = len(a)
+        return 2 <= n <= 6 and any(
+            all(w[0].isupper() for w in words[i:i + n]) and "".join(w[0] for w in words[i:i + n]).casefold() == a
+            for i in range(len(words) - n + 1)
+        )
+
+    # "CIT" or "CIT Chennai": one word is an acronym, every other word appears as is.
+    return any(acronym_in_text(a) and all(w in have for w in want if w != a) for a in want)
+
+
 @dataclass
 class PersonClues:
     name: str
@@ -84,5 +116,5 @@ def search_hit_matches(clues: PersonClues, title: str, text: str) -> bool:
     if not tokens or not all(t in words if len(t) > 1 else any(w.startswith(t) for w in words) for t in tokens):
         return False
     city = clues.city.split(",")[0] if clues.city else None
-    hints = [normalize_name(c) for c in (clues.company, city, clues.github_username, clues.portfolio_host) if c]
-    return any(h and h in hay for h in hints)
+    hints = [normalize_name(c) for c in (city, clues.github_username, clues.portfolio_host) if c]
+    return any(h and h in hay for h in hints) or bool(clues.company and org_mentioned(clues.company, f"{title} {text}"))

@@ -22,6 +22,9 @@ GROUP_RULES = (
     "Never put a GitHub user on a web result's row because the names look alike: set `github_url` on a web result only "
     "when that result's text contains that GitHub URL, or the GitHub user's blog or bio contains that result's URL. "
     "Every other GitHub user is its own row with only `github_url` set. "
+    "Skip results that are not about one person, such as college, company, news or directory pages. "
+    "A result's `work` and `education` lists are its LinkedIn history; a college or employer named there counts as a match "
+    "just like one in the text, and short forms mean the same place (Govt = Government, Engg = Engineering). "
     "Rank people by how well they match the given details, return at most 10, and copy URLs exactly as given. "
     "`why` is one short sentence citing the matching detail. `id` can be any string."
 )
@@ -76,8 +79,12 @@ class QueryFields(BaseModel):
 
 
 PARSE_RULES = (
-    "Turn a recruiter's one-line description of a person into search fields. Copy words exactly as typed; "
-    "never expand abbreviations, fix spellings or add anything. Use null when a field is not stated. "
+    "Turn a recruiter's one-line description of a person into search fields. Understand what they mean, not just the words: "
+    "write common short forms of organisation words in full and in title case (govt or gov -> Government, engg -> Engineering, "
+    "univ -> University, inst -> Institute, clg or coll -> College, tech -> Technology), so 'govt college of engg' becomes "
+    "'Government College of Engineering'. Keep an acronym such as CIT or SRM exactly as typed unless the text says what it stands for, "
+    "since one acronym can mean several colleges. Never change the person's name, never fix name spellings and never add a detail "
+    "that was not stated. Use null when a field is not stated. "
     "`name`: the person's name only. `company`: their current employer if stated, otherwise their college. "
     "`city`: their town or city. `role`: every other detail about them in a few comma-separated words, "
     "such as job title, degree, branch, college when `company` holds the employer, and skills. "
@@ -148,6 +155,15 @@ def profile_sources(value) -> set[str]:
     return set()
 
 
+def _hit_payload(h: SearchHit) -> dict:
+    out = {"url": h.url, "title": h.title, "text": h.text[:HIT_TEXT]}
+    if h.experience:
+        out["work"] = [f"{e.title} at {e.company}" + (f" ({e.start} - {e.end or ''})" if e.start else "") for e in h.experience[:4]]
+    if h.education:
+        out["education"] = [", ".join(filter(None, (e.school, e.degree, "-".join(filter(None, (e.start, e.end)))))) for e in h.education[:3]]
+    return out
+
+
 class LLM:
     def __init__(self, client: openai.OpenAI, model: str, small_model: str | None = None, reasoning_effort: str | None = None):
         self.client = client
@@ -197,7 +213,7 @@ class LLM:
     def group_candidates(self, req: LookupRequest, hits: list[SearchHit], gh_users: list[dict]) -> list[Candidate]:
         payload = {
             "looking_for": req.model_dump(exclude_none=True),
-            "search_results": [{"url": h.url, "title": h.title, "text": h.text[:HIT_TEXT]} for h in hits],
+            "search_results": [_hit_payload(h) for h in hits],
             "github_users": [
                 {k: u.get(k) for k in ("login", "name", "html_url", "blog", "company", "location", "bio")} for u in gh_users
             ],

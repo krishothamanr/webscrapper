@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Candidate } from '../types'
+import { Avatar } from './Avatar'
 import { ArrowRight, Search } from './icons'
 
 const fold = (s: string) =>
@@ -8,7 +9,18 @@ const fold = (s: string) =>
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
 
-const haystack = (c: Candidate) => fold([c.name, c.headline, c.location].filter(Boolean).join(' '))
+const studied = (c: Candidate) => c.education?.[0]?.school
+
+const latestJob = (c: Candidate) => c.experience?.[0] && `${c.experience[0].title} at ${c.experience[0].company}`
+
+const headlineOf = (c: Candidate) => c.headline || latestJob(c)
+
+const haystack = (c: Candidate) =>
+  fold(
+    [c.name, c.headline, c.location, ...(c.education ?? []).map((e) => e.school), ...(c.experience ?? []).map((e) => e.company)]
+      .filter(Boolean)
+      .join(' '),
+  )
 
 const linksOf = (c: Candidate) =>
   [c.github_url && 'GitHub', c.linkedin_url && 'LinkedIn', c.portfolio_url && 'Portfolio'].filter(Boolean) as string[]
@@ -66,7 +78,7 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
             aria-label="Filter matches"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by name, company or city"
+            placeholder="Filter by name, company, college or city"
             className="w-full rounded-full border border-white/15 bg-night/60 py-2.5 pr-4 pl-11 text-[15px] text-ink placeholder:text-muted focus:border-glow focus:outline-none"
           />
         </div>
@@ -78,29 +90,33 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
             <button
               type="button"
               onClick={() => onPick(c)}
-              className="group grid w-full gap-1.5 rounded-2xl border border-line bg-panel/80 px-5 py-4 text-left transition-[border-color,background-color,box-shadow] duration-300 ease-out-expo hover:border-glow/60 hover:bg-raised hover:shadow-[0_10px_40px_-12px_rgb(59_102_255/0.6)] focus-visible:border-glow"
+              className="group flex w-full items-start gap-4 rounded-2xl border border-line bg-panel/80 px-5 py-4 text-left transition-[border-color,background-color,box-shadow] duration-300 ease-out-expo hover:border-glow/60 hover:bg-raised hover:shadow-[0_10px_40px_-12px_rgb(59_102_255/0.6)] focus-visible:border-glow"
             >
-              <span className="flex items-baseline justify-between gap-4">
-                <span className="text-lg font-semibold">{c.name}</span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-muted transition-colors group-hover:text-glow">
-                  Build profile
-                  <ArrowRight className="transition-transform duration-300 ease-out-expo group-hover:translate-x-0.5" />
-                </span>
-              </span>
-              {(c.headline || c.location) && (
-                <span className="text-[15px] text-soft">{[c.headline, c.location].filter(Boolean).join(' · ')}</span>
-              )}
-              <span className="text-sm text-muted">{c.why}</span>
-              <span className="mt-1 flex flex-wrap gap-1.5">
-                {linksOf(c).map((l) => (
-                  <span key={l} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-soft">
-                    {l}
+              <Avatar name={c.name} url={c.photo_url} />
+              <span className="grid min-w-0 flex-1 gap-1.5">
+                <span className="flex items-baseline justify-between gap-4">
+                  <span className="text-lg font-semibold">{c.name}</span>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-muted transition-colors group-hover:text-glow">
+                    Build profile
+                    <ArrowRight className="transition-transform duration-300 ease-out-expo group-hover:translate-x-0.5" />
                   </span>
-                ))}
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs ${c.github_url || c.linkedin_github ? 'bg-done/10 text-done' : 'bg-skip/10 text-skip'}`}
-                >
-                  {c.github_url || c.linkedin_github ? 'GitHub link found' : 'No GitHub yet'}
+                </span>
+                {(headlineOf(c) || c.location) && (
+                  <span className="text-[15px] text-soft">{[headlineOf(c), c.location].filter(Boolean).join(' · ')}</span>
+                )}
+                {studied(c) && <span className="text-[15px] text-soft">Studied at {studied(c)}</span>}
+                <span className="text-sm text-muted">{c.why}</span>
+                <span className="mt-1 flex flex-wrap gap-1.5">
+                  {linksOf(c).map((l) => (
+                    <span key={l} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-soft">
+                      {l}
+                    </span>
+                  ))}
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs ${c.github_url || c.linkedin_github ? 'bg-done/10 text-done' : 'bg-skip/10 text-skip'}`}
+                  >
+                    {c.github_url || c.linkedin_github ? 'GitHub link found' : 'No GitHub yet'}
+                  </span>
                 </span>
               </span>
             </button>

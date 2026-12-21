@@ -18,6 +18,9 @@ export type Candidate = {
   portfolio_url?: string | null
   linkedin_github?: string | null
   why: string
+  experience?: Experience[]
+  education?: Education[]
+  photo_url?: string | null
   pinned: boolean
 }
 
@@ -93,6 +96,7 @@ export type Analysis = {
 
 export type Profile = {
   name: string
+  photo_url?: string | null
   headline: Sourced | null
   location: Sourced | null
   email: Sourced | null

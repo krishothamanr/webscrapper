@@ -52,6 +52,22 @@ describe('CandidateList', () => {
     expect(onRefine).toHaveBeenCalledOnce()
   })
 
+  test('shows where they studied and filters by college', async () => {
+    const roshini: Candidate = {
+      ...jose,
+      id: 'c3',
+      name: 'Roshini M',
+      education: [{ school: 'Government College of Engineering, Salem', degree: 'BE', start: '2019', end: '2023', source_url: 'https://linkedin.com/in/r' }],
+      experience: [{ title: 'Big Data Engineer', company: 'Saturam', start: 'Aug 2023', end: 'Present', description: null, source_url: 'https://linkedin.com/in/r' }],
+    }
+    render(<CandidateList candidates={[ada, roshini]} onPick={() => {}} onRefine={() => {}} />)
+    expect(screen.getByText('Studied at Government College of Engineering, Salem')).toBeTruthy()
+    expect(screen.getByText('Big Data Engineer at Saturam · Chennai')).toBeTruthy()
+    await userEvent.type(screen.getByRole('searchbox'), 'salem')
+    expect(screen.queryByRole('button', { name: /lovelace/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /roshini/i })).toBeTruthy()
+  })
+
   test('GitHub is the first link shown on a card', () => {
     render(<CandidateList candidates={[{ ...ada, github_url: 'https://github.com/ada' }]} onPick={() => {}} onRefine={() => {}} />)
     const card = screen.getByRole('button', { name: /lovelace/i })

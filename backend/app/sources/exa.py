@@ -1,7 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 
 import httpx
 
+from app.models import Education, Experience, safe_photo
 from app.sources.errors import SourceUnavailable, send
 
 URL = "https://api.exa.ai/search"
@@ -21,6 +23,40 @@ class SearchHit:
     url: str
     title: str
     text: str
+    experience: list[Experience] = field(default_factory=list)
+    education: list[Education] = field(default_factory=list)
+    photo: str | None = None
+
+
+def _when(value: str | None) -> str | None:
+    """Exa dates are "2019" or "2023-08-01"; show them as "2019" or "Aug 2023"."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10]).strftime("%b %Y") if len(value) >= 10 else value
+    except ValueError:
+        return value
+
+
+def _name(org) -> str | None:
+    return (org.get("name") if isinstance(org, dict) else org) or None
+
+
+def _hit(h: dict) -> SearchHit:
+    url = h["url"]
+    person = next((e.get("properties") or {} for e in h.get("entities") or [] if e.get("type") == "person"), {})
+    experience = [
+        Experience(title=w["title"], company=company, start=_when((w.get("dates") or {}).get("from")),
+                   end=_when((w.get("dates") or {}).get("to")) or ("Present" if (w.get("dates") or {}).get("from") else None), source_url=url)
+        for w in person.get("workHistory") or [] if w.get("title") and (company := _name(w.get("company")))
+    ]
+    education = [
+        Education(school=school, degree=e.get("degree") or None, start=_when((e.get("dates") or {}).get("from")),
+                  end=_when((e.get("dates") or {}).get("to")), source_url=url)
+        for e in person.get("educationHistory") or [] if (school := _name(e.get("institution")))
+    ]
+    # LinkedIn's grey default avatar lives on static.licdn.com, so safe_photo drops it.
+    return SearchHit(url, h.get("title") or "", h.get("text") or "", experience, education, safe_photo(h.get("image")))
 
 
 class ExaClient:
@@ -33,7 +69,7 @@ class ExaClient:
         r = send("Exa", self.http, "POST", URL, json=body, headers={"x-api-key": self.api_key})
         if r.status_code == 404:
             raise SourceUnavailable("Exa", "HTTP 404")
-        return [SearchHit(h["url"], h.get("title") or "", h.get("text") or "") for h in r.json().get("results", [])]
+        return [_hit(h) for h in r.json().get("results", [])]
 
     def people(self, query: str) -> list[SearchHit]:
         return self._search({"query": query, "category": "people", "objective": PEOPLE_OBJECTIVE})
