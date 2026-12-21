@@ -5,7 +5,9 @@ import { Avatar } from './Avatar'
 describe('Avatar', () => {
   test('shows the photo when there is one', () => {
     render(<Avatar name="Roshini M" url="https://media.licdn.com/p.jpg" />)
-    expect(screen.getByRole('img', { name: 'Photo of Roshini M' }).getAttribute('src')).toBe('https://media.licdn.com/p.jpg')
+    expect(screen.getByRole('img', { name: 'Photo of Roshini M' }).getAttribute('src')).toBe(
+      '/api/photo?url=https%3A%2F%2Fmedia.licdn.com%2Fp.jpg',
+    )
   })
 
   test('shows initials without a photo', () => {

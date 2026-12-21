@@ -5,7 +5,7 @@ from typing import Annotated
 import httpx
 import openai
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from app import auth, history
@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.jobs import BusyError, JobStore
 from app.llm import LLM
 from app.models import Candidate, CandidatesResponse, Job, LookupRequest, SearchText
+from app.photos import fetch_photo
 from app.pipeline import Sources, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
@@ -30,7 +31,6 @@ app.include_router(auth.router)
 app.include_router(history.router)
 jobs = JobStore()
 
-
 @lru_cache
 def get_sources() -> Sources:
     settings = get_settings()
@@ -46,6 +46,11 @@ def get_sources() -> Sources:
 
 def get_jobs() -> JobStore:
     return jobs
+
+
+@lru_cache
+def get_photo_http() -> httpx.Client:
+    return httpx.Client(timeout=10)
 
 
 Access = Depends(guard)
@@ -67,6 +72,15 @@ def source_limit(_: Request, e: SourceLimitError):
 def source_unavailable(_: Request, e: SourceUnavailable):
     logging.getLogger("uvicorn.error").warning("%s", e)
     return JSONResponse({"detail": f"{e.service} unavailable right now. Try again later."}, status_code=503)
+
+
+@app.get("/api/photo", dependencies=[Access])
+def photo(url: str, _: User, http: Annotated[httpx.Client, Depends(get_photo_http)]) -> Response:
+    got = fetch_photo(http, url)
+    if not got:
+        raise HTTPException(404, "No photo")
+    body, kind = got
+    return Response(body, media_type=kind, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/api/parse", dependencies=[Access])

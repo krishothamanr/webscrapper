@@ -15,7 +15,11 @@ def safe_photo(v: object) -> str | None:
     if not isinstance(v, str) or len(v) > 1000:
         return None
     u = urlsplit(v)
-    return v if u.scheme == "https" and u.hostname in PHOTO_HOSTS else None
+    try:
+        port = u.port
+    except ValueError:
+        return None
+    return v if u.scheme == "https" and u.hostname in PHOTO_HOSTS and port is None and not u.username else None
 
 
 PhotoUrl = Annotated[str | None, BeforeValidator(safe_photo)]

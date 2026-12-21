@@ -1,6 +1,6 @@
 import { Document, Image, Link, Page, StyleSheet, Text, View, pdf } from '@react-pdf/renderer'
 import type { ReactNode } from 'react'
-import { slug } from '../lib'
+import { photoProxyUrl, slug } from '../lib'
 import type { Point, Profile } from '../types'
 
 const INK = '#141a2e'
@@ -271,7 +271,7 @@ export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: st
 export async function photoData(url?: string | null): Promise<string | undefined> {
   if (!url) return undefined
   try {
-    const r = await fetch(url, { referrerPolicy: 'no-referrer' })
+    const r = await fetch(photoProxyUrl(url))
     const blob = await r.blob()
     if (!r.ok || !['image/jpeg', 'image/png'].includes(blob.type)) return undefined
     let bin = ''

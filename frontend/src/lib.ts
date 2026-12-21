@@ -12,3 +12,6 @@ export const slug = (name: string) =>
 
 export const shortDate = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+export const photoProxyUrl = (url: string) => `/api/photo?url=${encodeURIComponent(url)}`
+

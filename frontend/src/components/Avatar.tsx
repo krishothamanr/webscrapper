@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { photoProxyUrl } from '../lib'
 
 export const initialsOf = (name: string) =>
   name
@@ -18,9 +19,8 @@ export function Avatar({ name, url, className = 'size-12 text-base' }: Props) {
   if (url && failed !== url) {
     return (
       <img
-        src={url}
+        src={photoProxyUrl(url)}
         alt={`Photo of ${name}`}
-        referrerPolicy="no-referrer"
         loading="lazy"
         onError={() => setFailed(url)}
         className={`${shared} bg-raised object-cover`}
