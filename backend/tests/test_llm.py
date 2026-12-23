@@ -287,3 +287,8 @@ def test_request_email_is_cleaned_or_rejected_even_without_parse():
         with pytest.raises(ValidationError):
             LookupRequest(email=bad)
     assert LookupRequest(name="Ada", email="").email is None
+
+
+def test_parse_drops_a_link_that_is_not_a_web_address():
+    req = LLM(FakeClient(parsed(name="Ada", portfolio_url="ftp://ada.dev")), "m").parse_query("Ada ftp://ada.dev")
+    assert req.name == "Ada" and req.portfolio_url is None

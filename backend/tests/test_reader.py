@@ -35,8 +35,8 @@ def html_ok(req):
 
 def test_read_page_ok():
     run, calls = fake_run(json.dumps({"ok": True, "items": [{"text": "Hello"}]}))
-    assert read_page("https://ada.dev", http(never), run=run) == "Hello"
-    assert calls == [["agent-reach", "read", "https://ada.dev"]]
+    assert read_page(PUBLIC, http(never), run=run) == "Hello"
+    assert calls == [["agent-reach", "read", PUBLIC]]
 
 
 def test_read_page_error_json_falls_back_to_none_without_page():
@@ -79,3 +79,10 @@ def test_fetch_page_blocks_redirect_to_private_host():
 
 def test_fetch_page_ignores_non_html():
     assert fetch_page(PUBLIC, http(lambda r: httpx.Response(200, content=b"%PDF", headers={"content-type": "application/pdf"}))) is None
+
+
+def test_read_page_never_sends_private_addresses_to_any_reader():
+    run, calls = fake_run(json.dumps({"ok": True, "items": [{"text": "secret"}]}))
+    for url in ("http://127.0.0.1:8000/api", "http://localhost/x", "http://169.254.169.254/latest/meta-data", "http://10.0.0.5"):
+        assert read_page(url, http(never), run=run) is None
+    assert calls == []

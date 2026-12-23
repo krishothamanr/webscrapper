@@ -9,6 +9,35 @@ from app.links import EMAIL_RE
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 OptText = Annotated[Text | None, BeforeValidator(lambda v: (v.strip() or None) if isinstance(v, str) else v)]
 
+def web_url(v: object) -> str | None:
+    """A typed profile link: http(s) only, `https://` added when left out; anything else is refused."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if not isinstance(v, str):
+        raise ValueError("Link must be text")
+    v = v.strip()
+    if "://" not in v and not v.lower().startswith(("javascript:", "data:", "file:", "mailto:")):
+        v = f"https://{v}"
+    try:
+        u = urlsplit(v)
+        ok = u.scheme in ("http", "https") and bool(u.hostname) and not u.username
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ValueError("Links must be web addresses (https://…)")
+    return v
+
+
+def web_url_or_none(v: object) -> str | None:
+    try:
+        return web_url(v)
+    except ValueError:
+        return None
+
+
+WebUrl = Annotated[Annotated[str, StringConstraints(max_length=300)] | None, BeforeValidator(web_url)]
+SafeUrl = Annotated[Annotated[str, StringConstraints(max_length=300)] | None, BeforeValidator(web_url_or_none)]
+
 PHOTO_HOSTS = {"media.licdn.com", "avatars.githubusercontent.com"}
 
 
@@ -47,9 +76,9 @@ class LookupRequest(BaseModel):
     company: OptText = None
     city: OptText = None
     role: OptText = None
-    github_url: OptText = None
-    linkedin_url: OptText = None
-    portfolio_url: OptText = None
+    github_url: WebUrl = None
+    linkedin_url: WebUrl = None
+    portfolio_url: WebUrl = None
 
     @model_validator(mode="after")
     def _has_a_clue(self):
@@ -89,10 +118,10 @@ class Candidate(BaseModel):
     name: Text
     headline: OptText = None
     location: OptText = None
-    linkedin_url: OptText = None
-    github_url: OptText = None
-    portfolio_url: OptText = None
-    linkedin_github: OptText = None
+    linkedin_url: SafeUrl = None
+    github_url: SafeUrl = None
+    portfolio_url: SafeUrl = None
+    linkedin_github: SafeUrl = None
     why: Text
     # Filled from search data after the LLM groups results, never by the LLM.
     experience: SkipJsonSchema[list[Experience]] = []

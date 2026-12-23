@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { listPins, saveNote, unpin } from '../api'
 import type { Pin } from '../types'
 import { shortDate } from '../lib'
+import { FindBox, matches } from './FindBox'
 
 type Props = { onOpen: (pinId: string) => void; onError: (e: unknown) => void }
 
@@ -53,6 +54,8 @@ function PinRow({ pin, onOpen, onUnpin, onError }: { pin: Pin; onOpen: () => voi
 
 export function PinnedList({ onOpen, onError }: Props) {
   const [pins, setPins] = useState<Pin[] | null>(null)
+  const [query, setQuery] = useState('')
+  const shown = pins?.filter((p) => matches(query, p.name, p.note))
 
   useEffect(() => {
     listPins().then(setPins, onError)
@@ -73,8 +76,10 @@ export function PinnedList({ onOpen, onError }: Props) {
       <p className="mt-1 text-soft">Pins keep their own copy, even if you delete the search.</p>
       {pins === null && <p className="mt-6 text-muted">Loading…</p>}
       {pins?.length === 0 && <p className="mt-6 text-muted">Nothing pinned yet. Use the Pin button on a profile.</p>}
+      {!!pins?.length && <FindBox label="Search pinned profiles" value={query} onChange={setQuery} />}
+      {!!pins?.length && shown?.length === 0 && <p className="mt-6 text-muted">No pinned profiles match “{query}”.</p>}
       <ul className="mt-6 flex flex-col gap-3">
-        {pins?.map((p) => (
+        {shown?.map((p) => (
           <PinRow key={p.id} pin={p} onOpen={() => onOpen(p.id)} onUnpin={() => void remove(p.id)} onError={onError} />
         ))}
       </ul>

@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { deleteSearch, listHistory } from '../api'
 import { shortDate } from '../lib'
 import type { SearchEntry } from '../types'
+import { FindBox, matches } from './FindBox'
 
 type Props = { onOpen: (searchId: string, key: string) => void; onError: (e: unknown) => void }
 
 export function HistoryList({ onOpen, onError }: Props) {
   const [entries, setEntries] = useState<SearchEntry[] | null>(null)
+  const [query, setQuery] = useState('')
+  const shown = entries?.filter((e) => matches(query, e.label, ...e.profiles.map((p) => p.name)))
 
   useEffect(() => {
     listHistory().then(setEntries, onError)
@@ -27,8 +30,10 @@ export function HistoryList({ onOpen, onError }: Props) {
       <p className="mt-1 text-soft">Only you can see this.</p>
       {entries === null && <p className="mt-6 text-muted">Loading…</p>}
       {entries?.length === 0 && <p className="mt-6 text-muted">No searches yet.</p>}
+      {!!entries?.length && <FindBox label="Search history" value={query} onChange={setQuery} />}
+      {!!entries?.length && shown?.length === 0 && <p className="mt-6 text-muted">No searches match “{query}”.</p>}
       <ul className="mt-6 flex flex-col gap-3">
-        {entries?.map((e) => (
+        {shown?.map((e) => (
           <li key={e.id} className="rounded-2xl border border-line bg-night/40 px-5 py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="font-medium text-ink">{e.label}</span>

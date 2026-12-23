@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { Analysis, Point, Profile, Sourced } from '../types'
 import { removeGithub } from '../api'
+import { profileText } from '../copyText'
 import { Avatar } from './Avatar'
 import { PossibleGithub } from './PossibleGithub'
 import { PossibleLinkedin } from './PossibleLinkedin'
@@ -117,6 +118,28 @@ function StrengthsGaps({ a }: { a: Analysis }) {
   )
 }
 
+function CopySummary({ profile }: { profile: Profile }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(profileText(profile))
+      setState('copied')
+    } catch {
+      setState('failed')
+    }
+    setTimeout(() => setState('idle'), 2000)
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      className="rounded-full border border-white/25 bg-night/40 px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-white/50"
+    >
+      {state === 'copied' ? 'Copied' : state === 'failed' ? "Couldn't copy" : 'Copy summary'}
+    </button>
+  )
+}
+
 function DownloadPdf({ profile }: { profile: Profile }) {
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle')
   const save = async () => {
@@ -194,6 +217,7 @@ export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onPr
           </div>
           <div className="flex flex-wrap gap-2">
             <DownloadPdf profile={p} />
+            <CopySummary profile={p} />
             {actions}
             <button
               type="button"

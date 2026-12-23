@@ -52,6 +52,6 @@ def fetch_page(url: str, http: httpx.Client) -> str | None:
 
 
 def read_page(url: str, http: httpx.Client, run=subprocess.run, timeout: float = 60) -> str | None:
-    if urlsplit(url).scheme not in ("http", "https"):
+    if not _is_public(url):
         return None
     return _agent_reach(url, run, timeout) or fetch_page(url, http)

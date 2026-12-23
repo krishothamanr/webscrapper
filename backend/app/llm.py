@@ -5,7 +5,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from app.links import EMAIL_RE, PERSONAL_MAIL, normalize_url
-from app.models import Analysis, Candidate, LookupRequest, Profile
+from app.models import Analysis, Candidate, LookupRequest, Profile, web_url_or_none
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
@@ -235,6 +235,7 @@ class LLM:
         f = self._ask(QueryFields, PARSE_RULES, text, self.small_model)
         typed = text.casefold()
         links = {k: getattr(f, k) for k in URL_FIELDS if getattr(f, k) and normalize_url(getattr(f, k)).split("://")[1].casefold() in typed}
+        links = {k: v for k, v in links.items() if web_url_or_none(v)}
         email = (f.email or "").strip().rstrip(".,;").casefold()
         email = email if EMAIL_RE.fullmatch(email) and email in typed else None
         name = (f.name or "").strip()
