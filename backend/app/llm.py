@@ -101,6 +101,17 @@ PARSE_RULES = (
 URL_FIELDS = ("linkedin_url", "github_url", "portfolio_url")
 
 
+def _join_split_company(text: str, company: str | None, role: str | None) -> tuple[str | None, str | None]:
+    """Undo a split organisation name: company "hcl" + role "guvi" typed side by side as "hcl guvi" is one company."""
+    if not company or not role:
+        return company, role
+    first, *rest = [r.strip() for r in role.split(",")]
+    m = re.search(rf"(?<!\w){re.escape(company)}\s+{re.escape(first)}(?!\w)", text, re.IGNORECASE)
+    if not m:
+        return company, role
+    return m.group(0), ", ".join(rest) or None
+
+
 def keep_known_urls(candidates: list[Candidate], known: set[str]) -> list[Candidate]:
     known = {normalize_url(u) for u in known}
     kept = []
@@ -243,14 +254,14 @@ class LLM:
         if not any(w in typed for w in words):
             local = email.split("@")[0] if email else ""
             name = name if words and all(w in local for w in words) else ""
-        company = f.company
+        company, role = _join_split_company(text, f.company, f.role)
         if company and email and email.split("@")[1] in PERSONAL_MAIL and company.casefold() not in typed.replace(email, " "):
             company = None
         if len(name) < 2:
             name = ""
         if not (name or email or links):
             return None
-        return LookupRequest(name=name[:100] or None, email=email, company=company, city=f.city, role=f.role, **links)
+        return LookupRequest(name=name[:100] or None, email=email, company=company, city=f.city, role=role, **links)
 
     def group_candidates(self, req: LookupRequest, hits: list[SearchHit], gh_users: list[dict]) -> list[Candidate]:
         return self._ask(CandidateList, RULES + GROUP_RULES, json.dumps(group_payload(req, hits, gh_users))).candidates

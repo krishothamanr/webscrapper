@@ -292,3 +292,15 @@ def test_request_email_is_cleaned_or_rejected_even_without_parse():
 def test_parse_drops_a_link_that_is_not_a_web_address():
     req = LLM(FakeClient(parsed(name="Ada", portfolio_url="ftp://ada.dev")), "m").parse_query("Ada ftp://ada.dev")
     assert req.name == "Ada" and req.portfolio_url is None
+
+
+def test_parse_keeps_a_two_word_company_together():
+    req = LLM(FakeClient(parsed(name="balaji anand", company="hcl", role="guvi")), "m").parse_query("balaji anand hcl guvi")
+    assert (req.company, req.role) == ("hcl guvi", None)
+    req = LLM(FakeClient(parsed(name="Ada", company="hcl", role="guvi, python")), "m").parse_query("Ada HCL GUVI python")
+    assert (req.company, req.role) == ("HCL GUVI", "python")
+
+
+def test_parse_leaves_separate_company_and_role_alone():
+    req = LLM(FakeClient(parsed(name="Ada", company="Zoho", role="developer")), "m").parse_query("Ada developer at Zoho")
+    assert (req.company, req.role) == ("Zoho", "developer")
