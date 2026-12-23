@@ -21,8 +21,6 @@ def _name_from_title(title: str) -> str:
 
 
 def email_matches(email: str, s: "Sources") -> tuple[list[Candidate], list[SearchHit]]:
-    """People found by the exact email: GitHub (profile or commit email) and profile pages that show it.
-    Other pages that show the email come back as plain hits for the normal grouping."""
     cards: list[Candidate] = []
     try:
         logins = s.github.logins_by_email(email)

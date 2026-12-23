@@ -304,7 +304,6 @@ def gh_user(login, **kw):
 
 
 NOGH = ADA.model_copy(update={"github_url": None})
-# The "From your link" card: only it gets the links typed with the search.
 LINKED_ADA = ADA.model_copy(update={"from_link": True})
 LINKED_NOGH = NOGH.model_copy(update={"from_link": True})
 

@@ -58,7 +58,6 @@ class Copies:
 
 
 def find_copies(db: Database, user_id, key: str) -> Copies | None:
-    """A built profile's saved copies: its search entry (preferred) and its pin."""
     search = db.searches.find_one({"user_id": user_id, "profiles.key": key})
     entry = next((p for p in search["profiles"] if p["key"] == key), None) if search else None
     pin = db.pins.find_one({"user_id": user_id, "key": key})
@@ -69,7 +68,6 @@ def find_copies(db: Database, user_id, key: str) -> Copies | None:
 
 
 def write_copies(db: Database, user_id, key: str, profile: dict, before=UNSET) -> None:
-    """Set the profile on every copy; `before` sets the version Remove restores (None clears it). Pin notes stay."""
     for coll, query, field in ((db.searches, {"user_id": user_id, "profiles.key": key}, "profiles.$."), (db.pins, {"user_id": user_id, "key": key}, "")):
         update: dict = {"$set": {f"{field}profile": profile}}
         if before is None:

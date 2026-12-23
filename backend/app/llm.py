@@ -102,7 +102,6 @@ URL_FIELDS = ("linkedin_url", "github_url", "portfolio_url")
 
 
 def _join_split_company(text: str, company: str | None, role: str | None) -> tuple[str | None, str | None]:
-    """Undo a split organisation name: company "hcl" + role "guvi" typed side by side as "hcl guvi" is one company."""
     if not company or not role:
         return company, role
     first, *rest = [r.strip() for r in role.split(",")]
@@ -181,8 +180,6 @@ def _hit_payload(h: SearchHit) -> dict:
     return out
 
 
-# A plain name search already sends about 17k characters to the grouping step, close to the free LLM tier's
-# per-request token cap; extra pages found by email only join while the whole request stays under this.
 GROUP_BUDGET = 15_000
 
 
@@ -195,8 +192,6 @@ def group_payload(req: LookupRequest, hits: list[SearchHit], gh_users: list[dict
 
 
 def extras_that_fit(req: LookupRequest, hits: list[SearchHit], gh_users: list[dict], extra: list[SearchHit]) -> list[SearchHit]:
-    """The extra pages that can join `hits` while the grouping request stays under GROUP_BUDGET characters,
-    so adding an email never makes a search's request bigger than is safe."""
     kept: list[SearchHit] = []
     for h in extra:
         if len(json.dumps(group_payload(req, hits + kept + [h], gh_users))) > GROUP_BUDGET:

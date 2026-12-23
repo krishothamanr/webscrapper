@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest'
 import config from '../vercel.json'
 
-// Profile photos come from these hosts (backend models.PHOTO_HOSTS); the site's CSP must allow them.
 const PHOTO_HOSTS = ['https://media.licdn.com', 'https://avatars.githubusercontent.com']
 
 test('CSP lets profile photos load and be embedded in the PDF', () => {

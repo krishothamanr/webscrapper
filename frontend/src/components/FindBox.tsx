@@ -1,6 +1,5 @@
 type Props = { label: string; value: string; onChange: (v: string) => void }
 
-/** A small search box that filters a list already on screen. */
 export function FindBox({ label, value, onChange }: Props) {
   return (
     <input
@@ -14,7 +13,6 @@ export function FindBox({ label, value, onChange }: Props) {
   )
 }
 
-/** True when every word typed appears somewhere in the given texts (any case). */
 export const matches = (query: string, ...texts: (string | null | undefined)[]) => {
   const hay = texts.filter(Boolean).join(' ').toLowerCase()
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))

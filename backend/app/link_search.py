@@ -26,7 +26,6 @@ def _title_name(title: str) -> str:
 
 
 def linked_candidate(req: LookupRequest, s: "Sources") -> Candidate | None:
-    """The person a typed GitHub, LinkedIn or portfolio link points at, as the first candidate."""
     fields: dict = {}
     names: list[str | None] = []
     if req.linkedin_url:
@@ -58,7 +57,6 @@ def linked_candidate(req: LookupRequest, s: "Sources") -> Candidate | None:
 
 
 def user_links(user: dict, gh: GitHubClient | None = None) -> tuple[set[str], set[str]]:
-    """The URLs and LinkedIn slugs a GitHub user links to from their blog, bio and social accounts."""
     raw = [user.get("blog") or "", *harvest_links(user.get("bio") or ""), *(gh.social_accounts(user["login"]) if gh else [])]
     urls = {normalize_url(u) for u in raw if u}
     return urls, linkedin_slugs(" ".join(raw) + " " + (user.get("bio") or ""))
@@ -72,7 +70,6 @@ def _with_linkedin(c: Candidate, hit: SearchHit, url: str, via: str) -> Candidat
 
 
 def _linkedin_from_github(c: Candidate, user: dict, s: "Sources") -> Candidate:
-    """Add the one LinkedIn profile this GitHub user links to, when it can be read."""
     _, slugs = user_links(user, s.github)
     if len(slugs) != 1:
         return c
@@ -82,7 +79,6 @@ def _linkedin_from_github(c: Candidate, user: dict, s: "Sources") -> Candidate:
 
 
 def linkedin_mentioning(c: Candidate, hits: list[SearchHit]) -> Candidate:
-    """Add the one LinkedIn search result whose text links this card's GitHub."""
     login = (username_from_url(c.github_url or "") or "").casefold()
     found = {
         slug: h for h in hits
@@ -95,7 +91,6 @@ def linkedin_mentioning(c: Candidate, hits: list[SearchHit]) -> Candidate:
 
 
 def possible_linkedins(p: Profile, req: LookupRequest, s: "Sources") -> list[PossibleLinkedIn]:
-    """LinkedIn people with this profile's name, for a profile that has none; unverified, up to 3."""
     city = req.city or (p.location.value if p.location else None)
     query = " ".join(x for x in (p.name, req.company, city) if x)
     try:

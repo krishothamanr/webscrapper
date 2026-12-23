@@ -88,7 +88,6 @@ function Points({ title, items }: { title: string; items: Point[] }) {
   )
 }
 
-/** `photo` is a data: URL, so the PDF carries the image and still shows it offline. */
 export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: string }) {
   const links = [
     p.github_url && ['GitHub', p.github_url],
@@ -277,7 +276,6 @@ export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: st
   )
 }
 
-/** Fetch the photo as a data: URL; a missing or blocked photo just leaves it out of the PDF. */
 export async function photoData(url?: string | null): Promise<string | undefined> {
   if (!url) return undefined
   try {

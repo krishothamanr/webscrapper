@@ -8,7 +8,6 @@ const small = 'rounded-full px-3 py-1 text-xs font-medium transition-colors disa
 
 type Props = { profile: Profile; profileKey?: string; onProfileChange?: (p: Profile) => void }
 
-/** LinkedIn people with this name, for a profile with no LinkedIn. Yes reads that LinkedIn into the profile and rewrites the summary. */
 export function PossibleLinkedin({ profile: p, profileKey, onProfileChange }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [steps, setSteps] = useState<Step[]>([])

@@ -13,7 +13,6 @@ def _canonical(url: str) -> str:
 
 
 class GoogleClient:
-    """Google web results through Serper's API (not scraping Google)."""
 
     def __init__(self, http: httpx.Client, api_key: str):
         self.http = http

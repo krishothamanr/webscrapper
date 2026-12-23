@@ -9,7 +9,6 @@ const small = 'rounded-full px-3 py-1 text-xs font-medium transition-colors disa
 
 type Props = { profile: Profile; profileKey?: string; onProfileChange?: (p: Profile) => void }
 
-/** Possible GitHub accounts, with Yes / No when the profile is saved. Yes adds the GitHub in place and rewrites the summary. */
 export function PossibleGithub({ profile: p, profileKey, onProfileChange }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [steps, setSteps] = useState<Step[]>([])

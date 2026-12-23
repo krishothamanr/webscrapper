@@ -1,11 +1,9 @@
 // @vitest-environment node
-// pdfkit can't embed images under jsdom (its Uint8Array is from another realm), so this runs in plain Node.
 import { pdf } from '@react-pdf/renderer'
 import { expect, test } from 'vitest'
 import type { Profile } from '../types'
 import { ProfilePdf } from './ProfilePdf'
 
-// 1x1 white PNG
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=='
 const profile: Profile = {
   name: 'Roshini M',

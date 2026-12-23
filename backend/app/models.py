@@ -10,7 +10,6 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 OptText = Annotated[Text | None, BeforeValidator(lambda v: (v.strip() or None) if isinstance(v, str) else v)]
 
 def web_url(v: object) -> str | None:
-    """A typed profile link: http(s) only, `https://` added when left out; anything else is refused."""
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     if not isinstance(v, str):
@@ -42,7 +41,6 @@ PHOTO_HOSTS = {"media.licdn.com", "avatars.githubusercontent.com"}
 
 
 def safe_photo(v: object) -> str | None:
-    """Keep only https photo links on LinkedIn's or GitHub's image hosts; anything else becomes no photo."""
     if not isinstance(v, str) or len(v) > 1000:
         return None
     u = urlsplit(v)
@@ -57,7 +55,6 @@ PhotoUrl = Annotated[str | None, BeforeValidator(safe_photo)]
 
 
 def clean_email(v: object) -> str | None:
-    """Same cleaning as the search box: trailing punctuation off, lower case, must be a whole email address."""
     if v is None:
         return None
     if not isinstance(v, str):
@@ -123,7 +120,6 @@ class Candidate(BaseModel):
     portfolio_url: SafeUrl = None
     linkedin_github: SafeUrl = None
     why: Text
-    # Filled from search data after the LLM groups results, never by the LLM.
     experience: SkipJsonSchema[list[Experience]] = []
     education: SkipJsonSchema[list[Education]] = []
     photo_url: SkipJsonSchema[PhotoUrl] = None

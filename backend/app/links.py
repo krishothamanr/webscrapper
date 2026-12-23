@@ -85,7 +85,6 @@ def _org_words(text: str) -> list[str]:
 
 
 def org_mentioned(org: str, text: str) -> bool:
-    """Whether `text` names the organisation `org`, allowing short forms (Govt, Engg) and acronyms (CIT)."""
     want = _org_words(org)
     if not want:
         return False
@@ -101,7 +100,6 @@ def org_mentioned(org: str, text: str) -> bool:
             for i in range(len(words) - n + 1)
         )
 
-    # "CIT" or "CIT Chennai": one word is an acronym, every other word appears as is.
     return any(acronym_in_text(a) and all(w in have for w in want if w != a) for a in want)
 
 

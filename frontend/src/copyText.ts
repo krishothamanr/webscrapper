@@ -1,6 +1,5 @@
 import type { Profile } from './types'
 
-/** The profile as plain text, for pasting into chat or email. */
 export function profileText(p: Profile): string {
   const head = [p.name, p.headline?.value, p.location?.value].filter(Boolean).join(' · ')
   const contact = [p.email?.value ?? p.email_provided, p.phone?.value].filter(Boolean).join(' · ')

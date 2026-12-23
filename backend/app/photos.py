@@ -7,8 +7,6 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
 def fetch_photo(http: httpx.Client, url: str) -> tuple[bytes, str] | None:
-    """Download a profile photo from LinkedIn's or GitHub's image host, so the browser loads it from our own site
-    (blockers stop licdn.com on other sites). Anything other than a small image from those hosts gives None."""
     if safe_photo(url) != url:
         return None
     try:

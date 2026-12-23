@@ -12,7 +12,6 @@ export const initialsOf = (name: string) =>
 
 type Props = { name: string; url?: string | null; className?: string }
 
-/** Profile photo from LinkedIn or GitHub; the person's initials when there is none or it fails to load. */
 export function Avatar({ name, url, className = 'size-12 text-base' }: Props) {
   const [failed, setFailed] = useState<string | null>(null)
   const shared = `${className} shrink-0 rounded-full border border-line-strong`

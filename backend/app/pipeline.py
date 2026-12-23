@@ -87,7 +87,6 @@ def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
 
 
 def _first_wins(cands: list[Candidate]) -> list[Candidate]:
-    """Drop later cards for a person already shown: same LinkedIn, GitHub or portfolio link."""
     seen: set[str] = set()
     out = []
     for c in cands:
@@ -100,7 +99,6 @@ def _first_wins(cands: list[Candidate]) -> list[Candidate]:
 
 
 def _with_history(cands: list[Candidate], hits: list[SearchHit], users: list[dict]) -> list[Candidate]:
-    """Copy LinkedIn history and a photo from the search data onto each candidate (the LLM never sets these)."""
     by_url = {normalize_url(h.url): h for h in hits}
     avatars = {normalize_url(u["html_url"]): u.get("avatar_url") for u in users if u.get("html_url")}
     out = []
@@ -209,7 +207,6 @@ SEARCHED_CLUE = "the GitHub you searched with"
 
 def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]], s: Sources,
                  searched: str | None = None) -> tuple[GitHubFind | None, list[PossibleGitHub]]:
-    """`searched` is a GitHub login typed with the search for a different card: a strong lead, joined only with proof."""
     gh = s.github
     if req.github_url and (login := username_from_url(req.github_url)) and (user := gh.user(login)):
         return (user, "you-provided", req.github_url, []), []
@@ -303,7 +300,6 @@ def candidate_from_document(text: str) -> tuple[Candidate, LookupRequest]:
 
 
 class _Build:
-    """One profile build. Each method is a step; build_profile and add_github run them in their own order."""
 
     def __init__(self, p: Profile, c: Candidate, req: LookupRequest, s: Sources, on_step: Callable[[Step], None],
                  linkedin_pdf: bytes | None = None, from_document: bool = False, confirmed: dict | None = None):
@@ -458,7 +454,6 @@ class _Build:
 
 
 def _own_links(req: LookupRequest, c: Candidate) -> LookupRequest:
-    """Links typed with the search belong to the "From your link" card; other cards keep only links they already have."""
     if c.from_link:
         return req
     return req.model_copy(update={
@@ -493,7 +488,6 @@ STALE_NOTES = (NO_GITHUB, "GitHub ", THIN_DATA)
 
 
 def github_conflict(profile: Profile, username: str, s: Sources) -> str | None:
-    """The LinkedIn a GitHub account links to, when that is not this profile's LinkedIn."""
     mine = linkedin_slug(profile.linkedin_url)
     user = s.github.user(username)
     if not mine or not user:
@@ -504,8 +498,6 @@ def github_conflict(profile: Profile, username: str, s: Sources) -> str | None:
 
 
 def add_github(profile: Profile, username: str, req: LookupRequest | None, s: Sources, on_step: Callable[[Step], None]) -> Profile:
-    """Add a GitHub the user confirmed to an existing profile, keeping every fact it already has, and rewrite the summary.
-    A GitHub or LLM failure raises, so the caller saves nothing."""
     user = s.github.user(username)
     if not user:
         raise SourceUnavailable("GitHub", f"no user {username}")
@@ -528,8 +520,6 @@ CONFIRM_LINKEDIN_STEPS: list[StepKey] = ["linkedin", "summary"]
 
 
 def add_linkedin(profile: Profile, url: str, s: Sources, on_step: Callable[[Step], None]) -> Profile:
-    """Add a LinkedIn the user confirmed to an existing profile, keeping every fact it has, and rewrite the summary.
-    An unreadable LinkedIn or an LLM failure raises, so the caller saves nothing."""
     p = profile.model_copy(deep=True)
     pick = next((x for x in p.possible_linkedin if x.url == url), None)
 

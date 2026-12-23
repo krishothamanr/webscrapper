@@ -29,7 +29,6 @@ class SearchHit:
 
 
 def _when(value: str | None) -> str | None:
-    """Exa dates are "2019" or "2023-08-01"; show them as "2019" or "Aug 2023"."""
     if not value:
         return None
     try:
@@ -55,7 +54,6 @@ def _hit(h: dict) -> SearchHit:
                   end=_when((e.get("dates") or {}).get("to")), source_url=url)
         for e in person.get("educationHistory") or [] if (school := _name(e.get("institution")))
     ]
-    # LinkedIn's grey default avatar lives on static.licdn.com, so safe_photo drops it.
     return SearchHit(url, h.get("title") or "", h.get("text") or "", experience, education, safe_photo(h.get("image")))
 
 
@@ -78,7 +76,6 @@ class ExaClient:
         return self._search({"query": query, "includeDomains": domains, "objective": CODING_OBJECTIVE})
 
     def contents(self, url: str) -> SearchHit | None:
-        """One page (such as a LinkedIn profile) read by its link; None when Exa can't open it."""
         r = send("Exa", self.http, "POST", "https://api.exa.ai/contents",
                  json={"urls": [url], "text": {"maxCharacters": 1500}}, headers={"x-api-key": self.api_key})
         body = r.json()
