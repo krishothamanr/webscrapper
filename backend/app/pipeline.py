@@ -445,15 +445,21 @@ class _Build:
         return p
 
 
+def _own_links(req: LookupRequest, c: Candidate) -> LookupRequest:
+    """Links typed with the search belong to the "From your link" card; other cards keep only links they already have."""
+    if c.from_link:
+        return req
+    return req.model_copy(update={
+        f: None for f in ("github_url", "linkedin_url", "portfolio_url")
+        if getattr(req, f) and normalize_url(getattr(req, f)) != normalize_url(getattr(c, f) or "")
+    })
+
+
 def build_profile(
     c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
     from_document: bool = False,
 ) -> Profile:
-    if not c.from_link:
-        req = req.model_copy(update={
-            f: None for f in ("github_url", "linkedin_url", "portfolio_url")
-            if getattr(req, f) and normalize_url(getattr(req, f)) != normalize_url(getattr(c, f) or "")
-        })
+    req = _own_links(req, c)
     p = Profile(name=c.name, linkedin_url=c.linkedin_url, photo_url=c.photo_url, email_provided=req.email)
     if c.linkedin_via:
         p.notes.append(f"LinkedIn confirmed: {c.linkedin_via}")
@@ -490,9 +496,10 @@ def add_github(profile: Profile, username: str, req: LookupRequest | None, s: So
         raise SourceUnavailable("GitHub", f"no user {username}")
     p = profile.model_copy(deep=True)
     p.notes = [n for n in p.notes if not n.startswith(STALE_NOTES) and not (n == "No portfolio found" and not p.portfolio_url)]
-    req = req or LookupRequest(name=p.name, linkedin_url=p.linkedin_url)
-    c = Candidate(id="confirm", name=p.name, location=p.location.value if p.location else None,
-                  linkedin_url=p.linkedin_url, portfolio_url=p.portfolio_url, why="")
+    c = Candidate.model_construct(id="confirm", name=p.name, location=p.location.value if p.location else None,
+                                  linkedin_url=p.linkedin_url, github_url=None, portfolio_url=p.portfolio_url, why="",
+                                  from_link=False, email_match=False, linkedin_via=None)
+    req = _own_links(req, c) if req else LookupRequest.model_construct(name=p.name, linkedin_url=p.linkedin_url)
     b = _Build(p, c, req, s, on_step, confirmed=user)
     b.run("github", b.github, strict=True)
     b.run("portfolio", b.portfolio)

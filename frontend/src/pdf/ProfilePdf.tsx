@@ -110,7 +110,14 @@ export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: st
           </View>
         </View>
         {(p.location || p.email || p.phone || p.email_provided) && (
-          <Text style={s.meta}>{join([p.location?.value, p.email?.value ?? p.email_provided, p.phone?.value])}</Text>
+          <Text style={s.meta}>
+            {join([
+              p.location?.value,
+              p.email?.value,
+              p.email_provided && p.email_provided !== p.email?.value ? `${p.email_provided} (you provided)` : null,
+              p.phone?.value,
+            ])}
+          </Text>
         )}
         {links.length > 0 && (
           <View style={s.links}>

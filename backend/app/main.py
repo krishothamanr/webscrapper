@@ -173,6 +173,7 @@ def get_profile(job_id: str, store: JobsDep, user: User) -> Job:
 
 
 CONFIRM_FAILED = "Couldn't read GitHub right now. Try again later."
+STILL_CONFIRMING = "Already adding a GitHub to this profile. Wait for it to finish."
 _confirming: set[str] = set()
 _confirming_lock = threading.Lock()
 
@@ -240,7 +241,7 @@ def confirm_github(key: str, body: GitHubChoice, s: SourcesDep, store: JobsDep, 
 def remove_github(key: str, user: User, db: DB) -> dict:
     copies = _copies(db, user, key)
     if key in _confirming:
-        return _busy()
+        raise HTTPException(409, STILL_CONFIRMING)
     if not copies.before:
         raise HTTPException(404, "Nothing to remove")
     history.write_copies(db, user["_id"], key, copies.before, before=None)
@@ -250,6 +251,8 @@ def remove_github(key: str, user: User, db: DB) -> dict:
 @app.post("/api/profiles/{key}/hidden", dependencies=[Access])
 def hide_github(key: str, body: HiddenChoice, user: User, db: DB) -> dict:
     copies = _copies(db, user, key)
+    if key in _confirming:
+        raise HTTPException(409, STILL_CONFIRMING)
     profile = Profile.model_validate(copies.profile)
     known = {g.username for g in profile.possible_github} | set(profile.hidden_github)
     if body.username not in known:

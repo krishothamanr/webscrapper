@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, BeforeValidator, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from app.links import EMAIL_RE
+
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 OptText = Annotated[Text | None, BeforeValidator(lambda v: (v.strip() or None) if isinstance(v, str) else v)]
 
@@ -25,9 +27,23 @@ def safe_photo(v: object) -> str | None:
 PhotoUrl = Annotated[str | None, BeforeValidator(safe_photo)]
 
 
+def clean_email(v: object) -> str | None:
+    """Same cleaning as the search box: trailing punctuation off, lower case, must be a whole email address."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError("Email must be text")
+    v = v.strip().rstrip(".,;").casefold()
+    if not v:
+        return None
+    if not EMAIL_RE.fullmatch(v):
+        raise ValueError("That doesn't look like an email address")
+    return v
+
+
 class LookupRequest(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
-    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)] | None = None
+    email: Annotated[Annotated[str, StringConstraints(max_length=254)] | None, BeforeValidator(clean_email)] = None
     company: OptText = None
     city: OptText = None
     role: OptText = None

@@ -156,3 +156,33 @@ def test_pin_after_confirm_copies_confirmed_profile(setup):
     confirm(c)
     pin = c.post("/api/pins", json={"search_id": str(sid), "key": "k1"}).json()
     assert c.get(f"/api/pins/{pin['id']}").json()["profile"]["github"]["username"] == "adax"
+
+
+def test_remove_works_on_pin_made_after_confirm_once_search_deleted(setup):
+    c, db, sid, pin_id, _ = setup
+    c.delete(f"/api/pins/{pin_id}")
+    confirm(c)
+    c.post("/api/pins", json={"search_id": str(sid), "key": "k1"})
+    c.delete(f"/api/history/{sid}")
+    r = c.post("/api/profiles/k1/github/remove")
+    assert r.status_code == 200 and r.json() == BEFORE
+
+
+def test_hide_and_remove_wait_for_a_running_confirm(setup):
+    c, db, sid, pin_id, gh = setup
+    gate = threading.Event()
+
+    class Slow(FakeGitHub):
+        def repos(self, username):
+            gate.wait(5)
+            return super().repos(username)
+
+    gh["github"] = Slow(users=USERS, social={})
+    first = c.post("/api/profiles/k1/github", json={"username": "adax"})
+    hide = c.post("/api/profiles/k1/hidden", json={"username": "adab", "hidden": True})
+    remove = c.post("/api/profiles/k1/github/remove")
+    gate.set()
+    wait(c, first.json()["job_id"])
+    busy = "Already adding a GitHub to this profile. Wait for it to finish."
+    assert (hide.status_code, hide.json()) == (409, {"detail": busy})
+    assert (remove.status_code, remove.json()) == (409, {"detail": busy})

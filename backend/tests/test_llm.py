@@ -277,3 +277,13 @@ def test_extras_that_fit_keeps_small_and_drops_over_budget():
     assert extras_that_fit(req, big, [], small) == []
     users = [{"login": f"u{i}", "bio": "b" * 2000} for i in range(GROUP_BUDGET // 2000 + 1)]
     assert extras_that_fit(req, [], users, small) == []
+
+
+def test_request_email_is_cleaned_or_rejected_even_without_parse():
+    import pytest
+    from pydantic import ValidationError
+    assert LookupRequest(email="  Sridevi@Gmail.com. ").email == "sridevi@gmail.com"
+    for bad in ("abc", "x@", "@y.com", "a b@y.com"):
+        with pytest.raises(ValidationError):
+            LookupRequest(email=bad)
+    assert LookupRequest(name="Ada", email="").email is None

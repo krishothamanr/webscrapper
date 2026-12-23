@@ -81,3 +81,15 @@ def test_github_conflict():
     assert github_conflict(p, "adax", same) is None
     none = sources(github=FakeGitHub(users={"adax": gh_user("adax")}, social={}))
     assert github_conflict(p, "adax", none) is None
+
+
+def test_add_github_works_for_a_one_letter_name():
+    before = LINKEDIN_ONLY.model_copy(update={"name": "A", "possible_github": []})
+    p, _ = add(before, FakeGitHub(users={"adax": gh_user("adax", blog="")}, social={}), req=None)
+    assert p.github.username == "adax"
+
+
+def test_add_github_ignores_a_portfolio_typed_for_someone_else():
+    before = LINKEDIN_ONLY.model_copy(update={"possible_github": [], "portfolio_url": None})
+    p, _ = add(before, FakeGitHub(users={"adax": gh_user("adax", blog="")}, social={}), req=REQ.model_copy(update={"portfolio_url": "https://stranger.dev"}))
+    assert p.portfolio_url != "https://stranger.dev"

@@ -131,10 +131,12 @@ def pin(body: PinBody, user: User, db: DB):
     if existing := db.pins.find_one({"user_id": user["_id"], "key": body.key}):
         return _pin_out(existing, False)
     search = db.searches.find_one({"_id": _oid(body.search_id), "user_id": user["_id"]}) or {}
-    profile = next((p["profile"] for p in search.get("profiles", []) if p["key"] == body.key), None)
-    if not profile:
+    entry = next((p for p in search.get("profiles", []) if p["key"] == body.key), None)
+    if not entry:
         raise NOT_FOUND
-    doc = {"user_id": user["_id"], "key": body.key, "profile": profile, "note": "", "created_at": now()}
+    doc = {"user_id": user["_id"], "key": body.key, "profile": entry["profile"], "note": "", "created_at": now()}
+    if entry.get("before_github"):
+        doc["before_github"] = entry["before_github"]
     doc["_id"] = db.pins.insert_one(doc).inserted_id
     return _pin_out(doc, False)
 
