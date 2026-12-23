@@ -10,17 +10,7 @@ export function Landing({ onStart }: { onStart: (text: string) => void }) {
   return (
     <div className="flex min-h-[calc(100dvh-5.5rem)] flex-col">
       <section className="enter mx-auto flex w-full max-w-3xl flex-1 flex-col items-center pt-[12vh] pb-16 text-center">
-        <button
-          type="button"
-          onClick={() => onStart('')}
-          className="group inline-flex items-center gap-3 rounded-full border border-white/15 bg-[#0a1238]/60 py-1.5 pr-4 pl-4 text-[13px] text-ice shadow-[0_8px_30px_-12px_rgb(59_102_255/0.6)] backdrop-blur-md transition-colors hover:border-white/30"
-        >
-          Now reads resumes and LinkedIn PDFs
-          <span aria-hidden className="h-3.5 w-px bg-white/20" />
-          <span className="font-medium text-ink transition-colors group-hover:text-glow">Try it</span>
-        </button>
-
-        <h1 className="mt-8 text-[2.4rem] leading-[1.08] font-normal tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem]">
+        <h1 className="text-[2.4rem] leading-[1.08] font-normal tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem]">
           <span className="block">Find anyone's profile.</span>
           <span className="block text-ice">Pitch what they need next.</span>
         </h1>
