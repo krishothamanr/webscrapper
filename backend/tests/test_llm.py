@@ -304,3 +304,21 @@ def test_parse_keeps_a_two_word_company_together():
 def test_parse_leaves_separate_company_and_role_alone():
     req = LLM(FakeClient(parsed(name="Ada", company="Zoho", role="developer")), "m").parse_query("Ada developer at Zoho")
     assert (req.company, req.role) == ("Zoho", "developer")
+
+
+class NoCallClient:
+    @property
+    def chat(self):
+        raise AssertionError("bare username should not call the LLM")
+
+
+def test_bare_username_becomes_a_github_link_without_the_llm():
+    llm = LLM(NoCallClient(), "m")
+    for typed, login in (("sridevi14", "sridevi14"), (" @Sri-Devi ", "Sri-Devi"), ("@sridevi", "sridevi")):
+        req = llm.parse_query(typed)
+        assert (req.github_url, req.name) == (f"https://github.com/{login}", None)
+
+
+def test_plain_word_is_still_a_name():
+    req = LLM(FakeClient(parsed(name="Sridevi")), "m").parse_query("sridevi")
+    assert req.name == "Sridevi" and req.github_url is None

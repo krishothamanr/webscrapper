@@ -240,4 +240,4 @@ def test_candidates_bad_github_link_422(client):
     main.app.dependency_overrides[main.get_sources] = lambda: sources(github=FakeGitHub(users={}, social={}))
     r = client.post("/api/candidates", json={"github_url": "https://github.com/nobody-here"}, headers=H)
     assert r.status_code == 422
-    assert r.json()["detail"] == "Couldn't open that GitHub link. Check it, or search by name."
+    assert r.json()["detail"] == "Couldn't find that GitHub account. Check it, or search by name."

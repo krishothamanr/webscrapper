@@ -72,7 +72,8 @@ def source_limit(_: Request, e: SourceLimitError):
 
 @app.exception_handler(LinkError)
 def link_error(_: Request, e: LinkError):
-    return JSONResponse({"detail": f"Couldn't open that {e.kind} link. Check it, or search by name."}, status_code=422)
+    detail = "Couldn't find that GitHub account. Check it, or search by name." if e.kind == "GitHub" else "Couldn't open that LinkedIn link. Check it, or search by name."
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.exception_handler(NoEmailMatch)

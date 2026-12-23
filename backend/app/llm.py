@@ -99,6 +99,7 @@ PARSE_RULES = (
 
 
 URL_FIELDS = ("linkedin_url", "github_url", "portfolio_url")
+BARE_USERNAME = re.compile(r"@([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)|((?=[a-z0-9-]*[0-9-])[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)", re.I)
 
 
 def _join_split_company(text: str, company: str | None, role: str | None) -> tuple[str | None, str | None]:
@@ -238,6 +239,8 @@ class LLM:
         raise SourceUnavailable("LLM", f"invalid {schema.__name__} reply")
 
     def parse_query(self, text: str) -> LookupRequest | None:
+        if m := BARE_USERNAME.fullmatch(text.strip()):
+            return LookupRequest(github_url=f"https://github.com/{m.group(1) or m.group(2)}")
         f = self._ask(QueryFields, PARSE_RULES, text, self.small_model)
         typed = text.casefold()
         links = {k: getattr(f, k) for k in URL_FIELDS if getattr(f, k) and normalize_url(getattr(f, k)).split("://")[1].casefold() in typed}
