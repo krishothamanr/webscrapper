@@ -2,7 +2,9 @@ import re
 from typing import TYPE_CHECKING, Literal
 
 from app.links import github_logins, harvest_links, linkedin_slug, linkedin_slugs, normalize_url
-from app.models import Candidate, LookupRequest, safe_photo
+from app.links import normalize_name, org_mentioned
+from app.models import Candidate, LookupRequest, PossibleLinkedIn, Profile, safe_photo
+from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 from app.sources.github import GitHubClient, username_from_url
 
@@ -90,3 +92,27 @@ def linkedin_mentioning(c: Candidate, hits: list[SearchHit]) -> Candidate:
         return c
     hit = next(iter(found.values()))
     return _with_linkedin(c, hit, hit.url, VIA_LINKEDIN)
+
+
+def possible_linkedins(p: Profile, req: LookupRequest, s: "Sources") -> list[PossibleLinkedIn]:
+    """LinkedIn people with this profile's name, for a profile that has none; unverified, up to 3."""
+    city = req.city or (p.location.value if p.location else None)
+    query = " ".join(x for x in (p.name, req.company, city) if x)
+    try:
+        hits = s.exa.people(query)
+    except (SourceLimitError, SourceUnavailable):
+        return []
+    tokens = [t for t in re.findall(r"\w+", normalize_name(p.name)) if len(t) > 1]
+    found: dict[str, PossibleLinkedIn] = {}
+    for h in hits:
+        slug = linkedin_slug(h.url)
+        name = _title_name(h.title)
+        if not slug or slug in found or not tokens or not all(t in re.findall(r"\w+", normalize_name(name)) for t in tokens):
+            continue
+        about = normalize_name(f"{h.title} {h.text}")
+        clues = ["name"] + (["city"] if city and normalize_name(city) in about else []) + (
+            ["company"] if req.company and org_mentioned(req.company, f"{h.title} {h.text}") else [])
+        rest = h.title[len(name):].strip(" -|–")
+        found[slug] = PossibleLinkedIn(url=f"https://linkedin.com/in/{slug}", name=name, headline=rest.removesuffix("LinkedIn").strip(" -|–") or None,
+                                       photo_url=safe_photo(h.photo), clues=clues)
+    return sorted(found.values(), key=lambda x: -len(x.clues))[:3]

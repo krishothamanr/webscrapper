@@ -3,6 +3,7 @@ import type { Analysis, Point, Profile, Sourced } from '../types'
 import { removeGithub } from '../api'
 import { Avatar } from './Avatar'
 import { PossibleGithub } from './PossibleGithub'
+import { PossibleLinkedin } from './PossibleLinkedin'
 import { ArrowUpRight, Download, Spinner } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
@@ -311,6 +312,11 @@ export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onPr
                   {removeError}
                 </p>
               )}
+            </Section>
+          )}
+          {!p.linkedin_url && (
+            <Section title="Possible LinkedIn">
+              <PossibleLinkedin profile={p} profileKey={profileKey} onProfileChange={onProfileChange} />
             </Section>
           )}
           {!p.github && (

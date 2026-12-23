@@ -58,6 +58,8 @@ export type GitHubStats = {
   also: string[]
 }
 
+export type PossibleLinkedIn = { url: string; name: string; headline?: string | null; photo_url?: string | null; clues: string[] }
+
 export type PossibleGitHub = {
   username: string
   url: string
@@ -116,6 +118,7 @@ export type Profile = {
   github: GitHubStats | null
   possible_github?: PossibleGitHub[]
   linkedin_via?: string | null
+  possible_linkedin?: PossibleLinkedIn[]
   hidden_github?: string[]
   projects: Project[]
   other_links: OtherLink[]

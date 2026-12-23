@@ -17,7 +17,7 @@ from app.llm import LLM
 from app.models import Candidate, CandidatesResponse, Job, LookupRequest, Profile, SearchText
 from app.photos import fetch_photo
 from app.link_search import LinkError
-from app.pipeline import CONFIRM_STEPS, NoEmailMatch, Sources, add_github, github_conflict, build_profile, candidate_from_document, find_candidates
+from app.pipeline import CONFIRM_LINKEDIN_STEPS, CONFIRM_STEPS, add_linkedin, NoEmailMatch, Sources, add_github, github_conflict, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
 from app.sources.github import GitHubClient
@@ -261,3 +261,37 @@ def hide_github(key: str, body: HiddenChoice, user: User, db: DB) -> dict:
     updated = {**copies.profile, "hidden_github": hidden}
     history.write_copies(db, user["_id"], key, updated)
     return updated
+
+
+LINKEDIN_FAILED = "Couldn't read LinkedIn right now. Try again later."
+STILL_CONFIRMING_LINKEDIN = "Already adding a LinkedIn to this profile. Wait for it to finish."
+
+
+class LinkedInChoice(BaseModel):
+    url: str = Field(min_length=1, max_length=300)
+
+
+@app.post("/api/profiles/{key}/linkedin", status_code=202, dependencies=[Access])
+def confirm_linkedin(key: str, body: LinkedInChoice, s: SourcesDep, store: JobsDep, user: User, db: DB):
+    copies = _copies(db, user, key)
+    profile = Profile.model_validate(copies.profile)
+    if profile.linkedin_url or body.url not in {x.url for x in profile.possible_linkedin}:
+        raise HTTPException(422, "That LinkedIn isn't one of the possible profiles")
+    with _confirming_lock:
+        if key in _confirming:
+            raise HTTPException(409, STILL_CONFIRMING_LINKEDIN)
+        _confirming.add(key)
+
+    def work(on_step):
+        try:
+            new = add_linkedin(profile, body.url, s, on_step)
+            history.write_copies(db, user["_id"], key, new.model_dump(mode="json"))
+            return new
+        finally:
+            _confirming.discard(key)
+
+    try:
+        return {"job_id": store.start(work, user["_id"], CONFIRM_LINKEDIN_STEPS, error=LINKEDIN_FAILED)}
+    except BusyError:
+        _confirming.discard(key)
+        raise HTTPException(429, "Busy — try again in a minute")

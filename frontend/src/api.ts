@@ -99,6 +99,7 @@ export async function confirmGithub(key: string, username: string, force = false
   if (!res.ok) throw new ApiError(typeof body?.detail === 'string' ? body.detail : `Request failed (${res.status})`)
   return body as { job_id: string }
 }
+export const confirmLinkedin = (key: string, url: string) => send<{ job_id: string }>(`/api/profiles/${id(key)}/linkedin`, { url })
 export const removeGithub = (key: string) => call<Profile>(`/api/profiles/${id(key)}/github/remove`, { method: 'POST' })
 export const setGithubHidden = (key: string, username: string, hidden: boolean) =>
   send<Profile>(`/api/profiles/${id(key)}/hidden`, { username, hidden })

@@ -15,7 +15,7 @@ from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient, SearchHit
 from app.sources.github import GitHubClient, summarize, username_from_url
 from app.email_search import email_matches
-from app.link_search import linked_candidate, linkedin_mentioning, user_links
+from app.link_search import linked_candidate, linkedin_mentioning, possible_linkedins, user_links
 from app.sources.google import GoogleClient
 from app.sources.linkedin_pdf import pdf_text
 
@@ -352,6 +352,7 @@ class _Build:
         source = self.li_source
         if not self.linkedin_pdf:
             if not c.linkedin_url:
+                p.possible_linkedin = possible_linkedins(p, self.req, s)
                 raise Skip("No LinkedIn profile found")
             if c.headline:
                 p.headline = Sourced(value=c.headline, source_url=c.linkedin_url)
@@ -519,5 +520,35 @@ def add_github(profile: Profile, username: str, req: LookupRequest | None, s: So
     b.run("portfolio", b.portfolio)
     b.run("links", b.links)
     b.fill_contacts()
+    b.run("summary", b.summary, strict=True)
+    return b.finish()
+
+
+CONFIRM_LINKEDIN_STEPS: list[StepKey] = ["linkedin", "summary"]
+
+
+def add_linkedin(profile: Profile, url: str, s: Sources, on_step: Callable[[Step], None]) -> Profile:
+    """Add a LinkedIn the user confirmed to an existing profile, keeping every fact it has, and rewrite the summary.
+    An unreadable LinkedIn or an LLM failure raises, so the caller saves nothing."""
+    p = profile.model_copy(deep=True)
+    pick = next((x for x in p.possible_linkedin if x.url == url), None)
+
+    def read():
+        hit = s.exa.contents(url)
+        if not hit:
+            raise SourceUnavailable("LinkedIn", f"couldn't read {url}")
+        p.linkedin_url, p.linkedin_via, p.possible_linkedin = url, "Verified", []
+        p.notes = [n for n in p.notes if n != "No LinkedIn profile found"]
+        if pick and pick.headline and not p.headline:
+            p.headline = Sourced(value=pick.headline, source_url=url)
+        p.experience = p.experience or hit.experience
+        p.education = p.education or hit.education
+        p.photo_url = safe_photo(hit.photo) or p.photo_url
+        if url not in p.sources:
+            p.sources.append(url)
+
+    c = Candidate.model_construct(id="confirm", name=p.name, why="", from_link=False, email_match=False, linkedin_via=None)
+    b = _Build(p, c, LookupRequest.model_construct(name=p.name), s, on_step)
+    b.run("linkedin", read, strict=True)
     b.run("summary", b.summary, strict=True)
     return b.finish()

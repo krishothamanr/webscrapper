@@ -186,3 +186,8 @@ def test_hide_and_remove_wait_for_a_running_confirm(setup):
     busy = "Already adding a GitHub to this profile. Wait for it to finish."
     assert (hide.status_code, hide.json()) == (409, {"detail": busy})
     assert (remove.status_code, remove.json()) == (409, {"detail": busy})
+
+
+def test_confirm_linkedin_must_be_a_possible_one(setup):
+    c, *_ = setup
+    assert c.post("/api/profiles/k1/linkedin", json={"url": "https://linkedin.com/in/stranger"}).status_code == 422

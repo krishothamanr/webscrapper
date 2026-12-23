@@ -121,6 +121,14 @@ class GitHubStats(BaseModel):
     also: list[str] = []
 
 
+class PossibleLinkedIn(BaseModel):
+    url: str
+    name: str
+    headline: str | None = None
+    photo_url: PhotoUrl = None
+    clues: list[str]
+
+
 class PossibleGitHub(BaseModel):
     username: str
     url: str
@@ -179,6 +187,7 @@ class Profile(BaseModel):
     skills: list[Sourced] = []
     github: GitHubStats | None = None
     possible_github: list[PossibleGitHub] = []
+    possible_linkedin: list[PossibleLinkedIn] = []
     hidden_github: list[str] = []
     projects: list[Project] = []
     other_links: list[OtherLink] = []
