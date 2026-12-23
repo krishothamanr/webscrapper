@@ -1,5 +1,6 @@
 export type LookupRequest = {
-  name: string
+  name?: string | null
+  email?: string | null
   company?: string | null
   city?: string | null
   role?: string | null
@@ -21,6 +22,8 @@ export type Candidate = {
   experience?: Experience[]
   education?: Education[]
   photo_url?: string | null
+  from_link?: boolean
+  email_match?: boolean
   pinned: boolean
 }
 
@@ -50,7 +53,7 @@ export type GitHubStats = {
   followers: number
   total_stars: number
   top_languages: string[]
-  confirmed_by: 'you-provided' | 'self-linked' | 'links-back' | 'same-email'
+  confirmed_by: 'you-provided' | 'self-linked' | 'links-back' | 'same-email' | 'verified'
   source_url: string
   also: string[]
 }
@@ -100,6 +103,7 @@ export type Profile = {
   headline: Sourced | null
   location: Sourced | null
   email: Sourced | null
+  email_provided?: string | null
   phone: Sourced | null
   summary: string | null
   analysis: Analysis | null
@@ -111,6 +115,7 @@ export type Profile = {
   skills: Sourced[]
   github: GitHubStats | null
   possible_github?: PossibleGitHub[]
+  hidden_github?: string[]
   projects: Project[]
   other_links: OtherLink[]
   sources: string[]

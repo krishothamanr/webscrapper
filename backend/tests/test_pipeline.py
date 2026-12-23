@@ -33,6 +33,9 @@ class FakeExa:
             raise self.error
         return self._domains
 
+    def contents(self, url):
+        return None
+
 
 class FakeGoogle:
     def __init__(self, hits=(), error=None):
@@ -131,15 +134,10 @@ ADA = Candidate(id="c1", name="Ada Lovelace", headline="SE at Infosys", location
 REQ = LookupRequest(name="Ada Lovelace", company="Infosys", city="Chennai")
 
 
-def test_find_candidates_pinned_skips_search():
-    s = sources(exa=FakeExa(), github=FakeGitHub(), llm=FakeLLM())
-    s.exa.people = boom
-    s.llm.group_candidates = boom
-    out = find_candidates(LookupRequest(name="Ada", github_url="https://github.com/ada", city="Pune"), s)
-    assert len(out) == 1
-    assert out[0].pinned and out[0].id == "c1" and out[0].why == "Link you provided"
+def test_find_candidates_link_comes_first_and_is_not_pinned():
+    out = find_candidates(LookupRequest(name="Ada", github_url="https://github.com/ada", city="Pune"), sources(llm=FakeLLM()))
+    assert out[0].from_link and not out[0].pinned and out[0].why == "From your link"
     assert out[0].github_url == "https://github.com/ada"
-    assert out[0].location == "Pune"
 
 
 def test_find_candidates_empty():
@@ -264,7 +262,7 @@ def test_build_profile_survives_limits():
 
 
 def test_portfolio_unreadable_kept_as_link():
-    p, _ = run(ADA, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=FakeGitHub(user=None)))
+    p, _ = run(LINKED_ADA, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=FakeGitHub(user=None)))
     assert p.portfolio_url == "https://ada.dev"
     assert "Portfolio couldn't be read; shown as a link" in p.notes
 
@@ -306,6 +304,9 @@ def gh_user(login, **kw):
 
 
 NOGH = ADA.model_copy(update={"github_url": None})
+# The "From your link" card: only it gets the links typed with the search.
+LINKED_ADA = ADA.model_copy(update={"from_link": True})
+LINKED_NOGH = NOGH.model_copy(update={"from_link": True})
 
 
 def test_github_step_is_labelled_finding():
@@ -323,7 +324,7 @@ def test_github_typed_by_user_is_trusted():
 def test_github_linked_from_portfolio():
     gh = FakeGitHub(users={"ada-codes": gh_user("ada-codes")})
     s = sources(github=gh, pages={"https://ada.dev": "My code: https://github.com/ada-codes"})
-    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    p, _ = run(LINKED_NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
     assert p.github.username == "ada-codes"
     assert p.github.confirmed_by == "self-linked" and p.github.source_url == "https://ada.dev"
     assert p.github_url == "https://github.com/ada-codes"
@@ -340,14 +341,14 @@ def test_github_linked_from_linkedin_pdf():
 def test_self_link_beats_search_suggestion():
     gh = FakeGitHub(users={"ada": USER, "ada-codes": gh_user("ada-codes")})
     s = sources(github=gh, pages={"https://ada.dev": "https://github.com/ada-codes"})
-    p, _ = run(ADA, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    p, _ = run(LINKED_ADA, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
     assert p.github.username == "ada-codes" and p.github.confirmed_by == "self-linked"
 
 
 def test_several_linked_accounts_most_active_first():
     gh = FakeGitHub(users={"old": gh_user("old", public_repos=2), "new": gh_user("new", public_repos=30)})
     s = sources(github=gh, pages={"https://ada.dev": "https://github.com/old https://github.com/new"})
-    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
+    p, _ = run(LINKED_NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), s)
     assert p.github.username == "new"
     assert p.github.also == ["https://github.com/old"]
 
@@ -399,7 +400,7 @@ def test_possible_box_keeps_three_and_hides_empty_accounts():
 
 def test_account_linking_back_to_portfolio_counts_without_name():
     gh = FakeGitHub(found=[gh_user("adax", blog="ada.dev")], users={})
-    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=gh))
+    p, _ = run(LINKED_NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=gh))
     assert p.github.username == "adax"
     assert p.github.confirmed_by == "links-back" and p.github.source_url == "https://github.com/adax"
 
@@ -455,7 +456,7 @@ def test_reverse_search_on_github_finds_account():
 
 def test_github_pages_portfolio_names_the_account():
     gh = FakeGitHub(users={"adal": gh_user("adal")}, social={})
-    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://adal.github.io"}), sources(github=gh))
+    p, _ = run(LINKED_NOGH, REQ.model_copy(update={"portfolio_url": "https://adal.github.io"}), sources(github=gh))
     assert p.github.username == "adal" and p.github.confirmed_by == "self-linked"
 
 
@@ -467,7 +468,7 @@ def test_several_name_matches_go_to_possible():
 
 def test_link_back_beats_lookalikes():
     found = [gh_user("ada1", name="Ada Lovelace", location="Chennai"), gh_user("adax", blog="https://ada.dev")]
-    p, _ = run(NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=FakeGitHub(found=found, users={}, social={})))
+    p, _ = run(LINKED_NOGH, REQ.model_copy(update={"portfolio_url": "https://ada.dev"}), sources(github=FakeGitHub(found=found, users={}, social={})))
     assert p.github.username == "adax" and p.github.confirmed_by == "links-back" and p.possible_github == []
 
 
@@ -606,3 +607,86 @@ def test_build_profile_keeps_photo_or_uses_github_avatar():
     assert p.photo_url == LI_PHOTO
     p, _ = run(ADA, REQ, sources(github=FakeGitHub(user=USER | {"avatar_url": GH_PHOTO})))
     assert p.github and p.photo_url == GH_PHOTO
+
+
+def test_find_candidates_without_name_skips_name_search():
+    from app.pipeline import NoEmailMatch
+    class NoNameExa(FakeExa):
+        def people(self, query):
+            raise AssertionError("name search should not run")
+
+    class NoNameGitHub(FakeGitHub):
+        def search_users(self, name, limit=5):
+            raise AssertionError("name search should not run")
+
+    s = sources(exa=NoNameExa(), github=NoNameGitHub(social={}), llm=FakeLLM(), google=FakeGoogle(hits=[]))
+    with pytest.raises(NoEmailMatch):
+        find_candidates(LookupRequest(email="nobody@x.co"), s)
+
+
+def test_find_candidates_orders_email_matches_first():
+    from app.pipeline import find_candidates as fc
+    gh = FakeGitHub(users={"sri14": gh_user("sri14", name="Sridevi K")}, by_email={"sri@x.dev": ["sri14"]}, social={}, found=[])
+    llm = FakeLLM(groups=[
+        Candidate(id="a", name="Sridevi M", linkedin_url="https://linkedin.com/in/sm", why="w"),
+        Candidate(id="b", name="Sridevi K", github_url="https://github.com/sri14", why="w"),
+    ])
+    exa = FakeExa(people=[SearchHit("https://linkedin.com/in/sm", "Sridevi M", "x"), SearchHit("https://github.com/sri14", "sri14", "x")])
+    out = fc(LookupRequest(name="Sridevi", email="sri@x.dev"), sources(exa=exa, github=gh, llm=llm))
+    assert [(c.name, c.email_match) for c in out] == [("Sridevi K", True), ("Sridevi M", False)]
+
+
+def test_find_candidates_email_only_no_name_no_match_raises():
+    from app.pipeline import NoEmailMatch
+    with pytest.raises(NoEmailMatch):
+        find_candidates(LookupRequest(email="nobody@x.co"), sources(github=FakeGitHub(users={}, social={}), google=FakeGoogle(hits=[])))
+
+
+def test_build_profile_sets_email_provided_and_feeds_github_email():
+    gh = FakeGitHub(users={"quiet-ada": gh_user("quiet-ada")}, by_email={"ada@x.dev": ["quiet-ada"]}, social={})
+    p, _ = run(NOGH, REQ.model_copy(update={"email": "ada@x.dev"}), sources(github=gh))
+    assert p.email_provided == "ada@x.dev"
+    assert p.github.username == "quiet-ada" and p.github.confirmed_by == "same-email"
+
+
+def test_email_pages_never_push_name_search_over_budget():
+    from app.llm import GROUP_BUDGET
+
+    class Recording(FakeLLM):
+        def group_candidates(self, req, hits, users):
+            self.hits = hits
+            return []
+
+    names = [SearchHit(f"https://linkedin.com/in/s{i}", "Sridevi", "z" * 800) for i in range(GROUP_BUDGET // 800 + 2)]
+    roster = SearchHit("https://college.edu/roster", "Roster", "sri@x.dev " + "r" * 700)
+    class EmailOnlyGoogle(FakeGoogle):
+        def search(self, query):
+            return [roster] if query.startswith('"') else []
+
+    llm = Recording()
+    find_candidates(LookupRequest(name="Sridevi", email="sri@x.dev"),
+                    sources(exa=FakeExa(people=names), github=FakeGitHub(users={}, social={}), llm=llm, google=EmailOnlyGoogle()))
+    assert roster not in llm.hits and len(llm.hits) == len(names)
+
+
+def test_similar_person_does_not_get_the_typed_github():
+    gh = FakeGitHub(users={"x": gh_user("x")})
+    other = ADA.model_copy(update={"github_url": None, "linkedin_url": "https://linkedin.com/in/someone-else"})
+    p, _ = run(other, REQ.model_copy(update={"github_url": "https://github.com/x", "portfolio_url": "https://x.dev"}), sources(github=gh))
+    assert not (p.github and p.github.confirmed_by == "you-provided")
+    assert p.portfolio_url != "https://x.dev"
+
+
+def test_linked_card_keeps_the_typed_github():
+    gh = FakeGitHub(users={"x": gh_user("x")})
+    linked = ADA.model_copy(update={"github_url": None, "from_link": True})
+    p, _ = run(linked, REQ.model_copy(update={"github_url": "https://github.com/x"}), sources(github=gh))
+    assert p.github.username == "x" and p.github.confirmed_by == "you-provided"
+
+
+def test_grouping_cannot_set_link_or_email_tags():
+    fake = Candidate(id="c1", name="Ada Lovelace", linkedin_url="https://linkedin.com/in/ada", why="x",
+                     email_match=True, from_link=True, linkedin_via="Linked from their GitHub")
+    exa = FakeExa(people=[SearchHit("https://linkedin.com/in/ada", "Ada Lovelace", "Ada")])
+    out = find_candidates(REQ, sources(exa=exa, github=FakeGitHub(users={}, social={}), llm=FakeLLM(groups=[fake])))
+    assert [(c.email_match, c.from_link, c.linkedin_via) for c in out] == [(False, False, None)]

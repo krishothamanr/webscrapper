@@ -31,6 +31,7 @@ const s = StyleSheet.create({
 
 const PROOF: Record<string, string> = {
   'you-provided': 'You gave this',
+  verified: 'Verified',
   'self-linked': 'Linked by them',
   'links-back': 'Links back to them',
   'same-email': 'Same email',
@@ -108,7 +109,9 @@ export function ProfilePdf({ profile: p, photo }: { profile: Profile; photo?: st
             {p.headline && <Text style={s.headline}>{p.headline.value}</Text>}
           </View>
         </View>
-        {(p.location || p.email || p.phone) && <Text style={s.meta}>{join([p.location?.value, p.email?.value, p.phone?.value])}</Text>}
+        {(p.location || p.email || p.phone || p.email_provided) && (
+          <Text style={s.meta}>{join([p.location?.value, p.email?.value ?? p.email_provided, p.phone?.value])}</Text>
+        )}
         {links.length > 0 && (
           <View style={s.links}>
             {links.map(([label, url]) => (

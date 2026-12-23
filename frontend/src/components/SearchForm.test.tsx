@@ -66,4 +66,12 @@ describe('SearchForm', () => {
     await userEvent.type(box(), '{Enter}')
     expect(onSubmit).not.toHaveBeenCalled()
   })
+  test('search hint copy', () => {
+    render(<SearchForm initial="" initialPdf={null} busy={false} onSubmit={() => {}} />)
+    expect(
+      screen.getByText(
+        'Start with a name, email or profile link. Add college, company or city if you know them. Or attach their resume or LinkedIn PDF (profile → More → Save to PDF) to skip the search.',
+      ),
+    ).toBeTruthy()
+  })
 })

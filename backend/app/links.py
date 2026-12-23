@@ -14,6 +14,11 @@ ALLOWED_PLATFORMS: dict[str, str] = {
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
 GITHUB_RE = re.compile(r"(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?![\w-])", re.I)
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PERSONAL_MAIL = frozenset({
+    "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com",
+    "icloud.com", "proton.me", "protonmail.com", "rediffmail.com",
+})
 LINKEDIN_RE = re.compile(r"linkedin\.com/in/([\w%-]+)", re.I)
 GITHUB_RESERVED = {"about", "features", "orgs", "pricing", "settings", "sponsors", "topics", "marketplace", "login", "join"}
 

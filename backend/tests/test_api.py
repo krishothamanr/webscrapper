@@ -57,7 +57,7 @@ def wait(client, job_id):
 def test_candidates_returns_list(client):
     r = client.post("/api/candidates", json=REQ, headers=H)
     assert r.status_code == 200
-    assert r.json()["candidates"][0]["pinned"] is True
+    assert r.json()["candidates"][0]["from_link"] is True
 
 
 def test_candidates_requires_login(client):
@@ -185,7 +185,7 @@ def test_parse_without_name_is_422(client):
     main.app.dependency_overrides[main.get_sources] = lambda: sources(llm=FakeLLM(parsed=None))
     r = client.post("/api/parse", json={"text": "someone at zoho"}, headers=H)
     assert r.status_code == 422
-    assert "name" in r.json()["detail"]
+    assert r.json()["detail"] == "Couldn't spot a name, email or profile link in that."
 
 
 def test_document_upload_builds_profile_without_search(client):
@@ -225,3 +225,19 @@ def test_failed_pdf_lookup_leaves_no_history(client, monkeypatch):
     job_id = client.post("/api/documents", files={"document": ("cv.pdf", make_pdf("Ada Lovelace. linkedin.com/in/ada github.com/ada Experience Software Engineer at Infosys"), "application/pdf")}).json()["job_id"]
     assert wait(client, job_id)["status"] == "error"
     assert client.get("/api/history").json() == []
+
+
+def test_candidates_email_without_match_404(client):
+    from tests.test_pipeline import FakeGitHub, FakeGoogle
+    main.app.dependency_overrides[main.get_sources] = lambda: sources(github=FakeGitHub(users={}, social={}), google=FakeGoogle(hits=[]))
+    r = client.post("/api/candidates", json={"email": "nobody@x.co"}, headers=H)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "No one found with this email. Add their name or college to search more widely."
+
+
+def test_candidates_bad_github_link_422(client):
+    from tests.test_pipeline import FakeGitHub
+    main.app.dependency_overrides[main.get_sources] = lambda: sources(github=FakeGitHub(users={}, social={}))
+    r = client.post("/api/candidates", json={"github_url": "https://github.com/nobody-here"}, headers=H)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Couldn't open that GitHub link. Check it, or search by name."

@@ -4,21 +4,22 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from app.links import (
-    ALLOWED_PLATFORMS, PersonClues, github_logins, harvest_links, host_of, linkedin_slug, linkedin_slugs, normalize_name,
+    ALLOWED_PLATFORMS, EMAIL_RE, PersonClues, github_logins, harvest_links, host_of, linkedin_slug, normalize_name,
     normalize_url, org_mentioned, pages_login, platform_of, search_hit_matches,
 )
-from app.llm import LLM, keep_known_urls, verbatim_or_none
+from app.llm import LLM, extras_that_fit, keep_known_urls, verbatim_or_none
 from app.models import (
     STEP_LABELS, Candidate, Education, Experience, LookupRequest, OtherLink, PossibleGitHub, Profile, Sourced, Step, StepKey, safe_photo,
 )
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient, SearchHit
 from app.sources.github import GitHubClient, summarize, username_from_url
+from app.email_search import email_matches
+from app.link_search import linked_candidate, linkedin_mentioning, user_links
 from app.sources.google import GoogleClient
 from app.sources.linkedin_pdf import pdf_text
 
 NOT_PORTFOLIO = {"linkedin.com", "github.com", *ALLOWED_PLATFORMS}
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PDF_AGAIN = "Search again with their resume or LinkedIn PDF attached"
 THIN_DATA = f"Not enough data to judge strengths and gaps. {PDF_AGAIN}."
 DOC_NAME = "Uploaded PDF"
@@ -38,12 +39,22 @@ class Sources:
     google: GoogleClient | None = None
 
 
+class NoEmailMatch(LookupError):
+    pass
+
+
 def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
-    if req.github_url or req.linkedin_url:
-        return [Candidate(
-            id="c1", name=req.name, location=req.city, linkedin_url=req.linkedin_url, github_url=req.github_url,
-            portfolio_url=req.portfolio_url, why="Link you provided", pinned=True,
-        )]
+    linked = linked_candidate(req, s) if (req.github_url or req.linkedin_url or req.portfolio_url) else None
+    first = [linked] if linked else []
+    matched, plain = email_matches(req.email, s) if req.email else ([], [])
+    first = _first_wins(first + matched)
+    name = req.name or (linked.name if linked else None)
+    if not name:
+        if req.email and not matched:
+            raise NoEmailMatch(req.email)
+        return first
+    if name != req.name:
+        req = req.model_copy(update={"name": name})
     query = " ".join(x for x in (req.name, req.role, req.company, req.city) if x)
     fetches = [lambda: s.exa.people(query), lambda: s.github.search_users(req.name)]
     if s.google:
@@ -60,15 +71,32 @@ def find_candidates(req: LookupRequest, s: Sources) -> list[Candidate]:
     hits, users = results[0], results[1]
     if s.google:
         hits = _merge_hits(hits, results[2])
+    hits = _merge_hits(hits, extras_that_fit(req, hits, users, plain))
+    if linked and linked.github_url and not linked.linkedin_url:
+        first = [linkedin_mentioning(first[0], hits)] + first[1:]
     if not hits and not users:
-        return []
+        return first
     known = {h.url for h in hits} | {u["html_url"] for u in users} | {u["blog"] for u in users if u.get("blog")}
     texts = {normalize_url(h.url): h.text for h in hits}
     grouped = _with_history(_unpair_lookalikes(keep_known_urls(s.llm.group_candidates(req, hits, users), known), texts, users), hits, users)
-    return [
-        c.model_copy(update={"linkedin_github": _first_github(texts.get(normalize_url(c.linkedin_url)) if c.linkedin_url else None)})
+    return _first_wins(first + [
+        c.model_copy(update={"linkedin_github": _first_github(texts.get(normalize_url(c.linkedin_url)) if c.linkedin_url else None),
+                             "email_match": False, "from_link": False, "linkedin_via": None})
         for c in grouped
-    ]
+    ])
+
+
+def _first_wins(cands: list[Candidate]) -> list[Candidate]:
+    """Drop later cards for a person already shown: same LinkedIn, GitHub or portfolio link."""
+    seen: set[str] = set()
+    out = []
+    for c in cands:
+        urls = {normalize_url(u) for u in (c.linkedin_url, c.github_url, c.portfolio_url) if u}
+        if urls & seen:
+            continue
+        seen |= urls
+        out.append(c)
+    return out
 
 
 def _with_history(cands: list[Candidate], hits: list[SearchHit], users: list[dict]) -> list[Candidate]:
@@ -105,7 +133,7 @@ def _unpair_lookalikes(cands: list[Candidate], texts: dict[str, str], users: lis
         login = g.rsplit("/", 1)[-1].casefold()
         in_text = any(login in {x.casefold() for x in github_logins(texts.get(w, ""))} for w in web)
         user = by_url.get(g)
-        urls, slugs = _user_links(user) if user else (set(), set())
+        urls, slugs = user_links(user) if user else (set(), set())
         if in_text or set(web) & urls or (linkedin_slug(c.linkedin_url) or "") in slugs:
             out.append(c)
             continue
@@ -153,12 +181,6 @@ def _add_skills(p: Profile, skills: list[str], source: str) -> None:
             p.skills.append(Sourced(value=sk.strip(), source_url=source))
 
 
-def _user_links(user: dict, gh: GitHubClient | None = None) -> tuple[set[str], set[str]]:
-    raw = [user.get("blog") or "", *harvest_links(user.get("bio") or ""), *(gh.social_accounts(user["login"]) if gh else [])]
-    urls = {normalize_url(u) for u in raw if u}
-    return urls, linkedin_slugs(" ".join(raw) + " " + (user.get("bio") or ""))
-
-
 def _clues(user: dict, c: Candidate, req: LookupRequest) -> list[str]:
     words = set(re.findall(r"\w+", normalize_name(f"{user.get('name') or ''} {user['login']}")))
     about = " ".join(x for x in (user.get("company"), user.get("bio")) if x)
@@ -200,7 +222,7 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
     if accounts:
         return _pick(accounts), []
 
-    emails = {e.casefold() for text, _ in trusted for e in EMAIL_RE.findall(text)}
+    emails = {e.casefold() for text, _ in trusted for e in EMAIL_RE.findall(text)} | ({req.email} if req.email else set())
     leads: dict[str, list[str]] = {}
     cache: dict[str, dict] = {}
 
@@ -239,7 +261,7 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
     for key, origin in list(leads.items())[:10]:
         if not (user := cache.get(key) or gh.user(key)):
             continue
-        urls, slugs = _user_links(user, gh)
+        urls, slugs = user_links(user, gh)
         email = (user.get("email") or "").casefold()
         if mine & urls or (slug and slug in slugs):
             confirmed.append((user, "links-back", user["html_url"]))
@@ -270,29 +292,37 @@ def candidate_from_document(text: str) -> tuple[Candidate, LookupRequest]:
     return c, LookupRequest(name=DOC_NAME, linkedin_url=linkedin)
 
 
-def build_profile(
-    c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
-    from_document: bool = False,
-) -> Profile:
-    p = Profile(name=c.name, linkedin_url=c.linkedin_url, photo_url=c.photo_url)
-    st = _State()
-    li_source = c.linkedin_url or "uploaded PDF"
-    pdf = pdf_text(linkedin_pdf) if linkedin_pdf else None
+class _Build:
+    """One profile build. Each method is a step; build_profile and add_github run them in their own order."""
 
-    def page(url: str) -> str | None:
-        if url not in st.pages:
-            st.pages[url] = s.read_page(url)
-        return st.pages[url]
+    def __init__(self, p: Profile, c: Candidate, req: LookupRequest, s: Sources, on_step: Callable[[Step], None],
+                 linkedin_pdf: bytes | None = None, from_document: bool = False, confirmed: dict | None = None):
+        self.p, self.c, self.req, self.s, self.on_step = p, c, req, s, on_step
+        self.linkedin_pdf, self.from_document, self.confirmed = linkedin_pdf, from_document, confirmed
+        self.st = _State()
+        self.li_source = c.linkedin_url or "uploaded PDF"
+        self.pdf = pdf_text(linkedin_pdf) if linkedin_pdf else None
 
-    def github():
-        trusted = [(pdf, li_source)] if pdf else []
-        for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url, st.website)))):
-            if text := page(url):
-                trusted.append((text, url))
-        found, p.possible_github = _find_github(c.model_copy(update={"name": p.name}), req, trusted, s)
-        if not found:
-            raise Skip(NO_GITHUB + ("" if linkedin_pdf else PDF_HINT))
-        user, how, source, also = found
+    def page(self, url: str) -> str | None:
+        if url not in self.st.pages:
+            self.st.pages[url] = self.s.read_page(url)
+        return self.st.pages[url]
+
+    def github(self):
+        p, st, c, req, s = self.p, self.st, self.c, self.req, self.s
+        if self.confirmed:
+            user = self.confirmed
+            how, source, also = "verified", user["html_url"], []
+            p.possible_github = []
+        else:
+            trusted = [(self.pdf, self.li_source)] if self.pdf else []
+            for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url, st.website)))):
+                if text := self.page(url):
+                    trusted.append((text, url))
+            found, p.possible_github = _find_github(c.model_copy(update={"name": p.name}), req, trusted, s)
+            if not found:
+                raise Skip(NO_GITHUB + ("" if self.linkedin_pdf else PDF_HINT))
+            user, how, source, also = found
         st.username = user["login"]
         url = user["html_url"]
         stats, p.projects = summarize(user, s.github.repos(st.username))
@@ -300,15 +330,16 @@ def build_profile(
         p.github_url = url
         p.photo_url = p.photo_url or safe_photo(user.get("avatar_url"))
         st.blog = user.get("blog") or None
-        if user.get("location"):
+        if user.get("location") and not (self.confirmed and p.location):
             p.location = Sourced(value=user["location"], source_url=url)
         text = "\n".join(x for x in (user.get("bio"), user.get("blog"), s.github.profile_readme(st.username)) if x)
         st.found += [(u, url) for u in harvest_links(text)]
         st.contacts["github"] = (user.get("email"), None, json.dumps(user), url)
 
-    def linkedin():
-        source = li_source
-        if not linkedin_pdf:
+    def linkedin(self):
+        p, st, c, s = self.p, self.st, self.c, self.s
+        source = self.li_source
+        if not self.linkedin_pdf:
             if not c.linkedin_url:
                 raise Skip("No LinkedIn profile found")
             if c.headline:
@@ -317,11 +348,11 @@ def build_profile(
                 p.experience, p.education = c.experience, c.education
                 return f"Work and education from LinkedIn search data. {PDF_AGAIN} for skills and full details."
             return f"Headline only. {PDF_AGAIN} for full history."
-        text = pdf
+        text = self.pdf
         if not text:
             raise Skip("Couldn't read text from the uploaded PDF")
         facts = s.llm.extract_linkedin(text)
-        if from_document and facts.name:
+        if self.from_document and facts.name:
             p.name = facts.name
         p.experience = [Experience(**e.model_dump(), source_url=source) for e in facts.experience]
         p.education = [Education(**e.model_dump(), source_url=source) for e in facts.education]
@@ -334,12 +365,15 @@ def build_profile(
         st.found += [(u, source) for u in harvest_links(text)]
         st.contacts["linkedin"] = (facts.email, facts.phone, text, source)
 
-    def portfolio():
+    def portfolio(self):
+        p, st, c, req, s = self.p, self.st, self.c, self.req, self.s
+        if self.confirmed and p.portfolio_url:
+            return None
         url = next(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url, st.blog, st.website))), None)
         if not url:
             raise Skip("No portfolio found")
         p.portfolio_url = url
-        text = page(url)
+        text = self.page(url)
         if not text:
             raise Skip("Portfolio couldn't be read; shown as a link")
         facts = s.llm.extract_portfolio(text)
@@ -349,8 +383,9 @@ def build_profile(
         st.found += [(u, url) for u in harvest_links(text)]
         st.contacts["portfolio"] = (facts.email, facts.phone, text, url)
 
-    def links():
-        found: dict[str, OtherLink] = {}
+    def links(self):
+        p, st, c, req, s = self.p, self.st, self.c, self.req, self.s
+        found: dict[str, OtherLink] = {l.platform: l for l in p.other_links} if self.confirmed else {}
         for url, source in st.found:
             name = platform_of(url)
             if name and name not in found:
@@ -369,37 +404,99 @@ def build_profile(
                 found[name] = OtherLink(platform=name, url=normalize_url(hit.url), confirmed_by="search-match", source_url=hit.url)
         p.other_links = list(found.values())
 
-    def summary():
-        p.summary, analysis = s.llm.write_summary(p)
+    def summary(self):
+        p = self.p
+        p.summary, analysis = self.s.llm.write_summary(p)
         if not (p.projects or p.experience or p.skills):
             return THIN_DATA
         p.analysis = analysis
 
-    def run(key: StepKey, fn) -> None:
-        on_step(Step(key=key, label=STEP_LABELS[key], state="running"))
+    def run(self, key: StepKey, fn, strict: bool = False) -> None:
+        self.on_step(Step(key=key, label=STEP_LABELS[key], state="running"))
         state, note = "done", None
         try:
             note = fn()
         except Skip as e:
             state, note = "skipped", str(e)
         except SourceLimitError as e:
+            if strict:
+                raise
             state, note = "skipped", f"{e.service} free limit reached"
         except SourceUnavailable as e:
+            if strict:
+                raise
             state, note = "skipped", f"{e.service} unavailable right now"
-        if note:
-            p.notes.append(note)
-        on_step(Step(key=key, label=STEP_LABELS[key], state=state, note=note))
+        if note and note not in self.p.notes:
+            self.p.notes.append(note)
+        self.on_step(Step(key=key, label=STEP_LABELS[key], state=state, note=note))
 
-    for key, fn in ((("linkedin", linkedin), ("github", github)) if from_document else (("github", github), ("linkedin", linkedin))):
-        run(key, fn)
-    run("portfolio", portfolio)
-    run("links", links)
-    for email, phone, text, source in (st.contacts[k] for k in ("linkedin", "portfolio", "github") if k in st.contacts):
-        if not p.email and (v := verbatim_or_none(email, text)):
-            p.email = Sourced(value=v, source_url=source)
-        if not p.phone and (v := verbatim_or_none(phone, text)):
-            p.phone = Sourced(value=v, source_url=source)
-    run("summary", summary)
-    urls = _collect_sources(p.model_dump()) | {p.linkedin_url, p.github_url, p.portfolio_url}
-    p.sources = sorted(u for u in urls if u and u.startswith("http"))
-    return p
+    def fill_contacts(self):
+        p, st = self.p, self.st
+        for email, phone, text, source in (st.contacts[k] for k in ("linkedin", "portfolio", "github") if k in st.contacts):
+            if not p.email and (v := verbatim_or_none(email, text)):
+                p.email = Sourced(value=v, source_url=source)
+            if not p.phone and (v := verbatim_or_none(phone, text)):
+                p.phone = Sourced(value=v, source_url=source)
+
+    def finish(self) -> Profile:
+        p = self.p
+        urls = _collect_sources(p.model_dump()) | {p.linkedin_url, p.github_url, p.portfolio_url}
+        p.sources = sorted(u for u in urls if u and u.startswith("http"))
+        return p
+
+
+def build_profile(
+    c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
+    from_document: bool = False,
+) -> Profile:
+    if not c.from_link:
+        req = req.model_copy(update={
+            f: None for f in ("github_url", "linkedin_url", "portfolio_url")
+            if getattr(req, f) and normalize_url(getattr(req, f)) != normalize_url(getattr(c, f) or "")
+        })
+    p = Profile(name=c.name, linkedin_url=c.linkedin_url, photo_url=c.photo_url, email_provided=req.email)
+    if c.linkedin_via:
+        p.notes.append(f"LinkedIn confirmed: {c.linkedin_via}")
+    b = _Build(p, c, req, s, on_step, linkedin_pdf, from_document)
+    for key, fn in ((("linkedin", b.linkedin), ("github", b.github)) if from_document else (("github", b.github), ("linkedin", b.linkedin))):
+        b.run(key, fn)
+    b.run("portfolio", b.portfolio)
+    b.run("links", b.links)
+    b.fill_contacts()
+    b.run("summary", b.summary)
+    return b.finish()
+
+
+CONFIRM_STEPS: list[StepKey] = ["github", "portfolio", "links", "summary"]
+STALE_NOTES = (NO_GITHUB, "GitHub ", THIN_DATA)
+
+
+def github_conflict(profile: Profile, username: str, s: Sources) -> str | None:
+    """The LinkedIn a GitHub account links to, when that is not this profile's LinkedIn."""
+    mine = linkedin_slug(profile.linkedin_url)
+    user = s.github.user(username)
+    if not mine or not user:
+        return None
+    _, slugs = user_links(user, s.github)
+    other = sorted(slug for slug in slugs if slug != mine.casefold())
+    return f"https://linkedin.com/in/{other[0]}" if other and mine.casefold() not in slugs else None
+
+
+def add_github(profile: Profile, username: str, req: LookupRequest | None, s: Sources, on_step: Callable[[Step], None]) -> Profile:
+    """Add a GitHub the user confirmed to an existing profile, keeping every fact it already has, and rewrite the summary.
+    A GitHub or LLM failure raises, so the caller saves nothing."""
+    user = s.github.user(username)
+    if not user:
+        raise SourceUnavailable("GitHub", f"no user {username}")
+    p = profile.model_copy(deep=True)
+    p.notes = [n for n in p.notes if not n.startswith(STALE_NOTES) and not (n == "No portfolio found" and not p.portfolio_url)]
+    req = req or LookupRequest(name=p.name, linkedin_url=p.linkedin_url)
+    c = Candidate(id="confirm", name=p.name, location=p.location.value if p.location else None,
+                  linkedin_url=p.linkedin_url, portfolio_url=p.portfolio_url, why="")
+    b = _Build(p, c, req, s, on_step, confirmed=user)
+    b.run("github", b.github, strict=True)
+    b.run("portfolio", b.portfolio)
+    b.run("links", b.links)
+    b.fill_contacts()
+    b.run("summary", b.summary, strict=True)
+    return b.finish()

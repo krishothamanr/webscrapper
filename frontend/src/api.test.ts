@@ -144,3 +144,18 @@ describe('wake', () => {
     await settled
   })
 })
+
+
+describe('confirmGithub', () => {
+  test('returns the conflict LinkedIn on 409 conflict', async () => {
+    const { confirmGithub } = await import('./api')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'conflict', linkedin_url: 'https://linkedin.com/in/o' }), { status: 409 })))
+    expect(await confirmGithub('k1', 'roshm')).toEqual({ conflict: 'https://linkedin.com/in/o' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ job_id: 'j1' }), { status: 202 })))
+    expect(await confirmGithub('k1', 'roshm', true)).toEqual({ job_id: 'j1' })
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(url).toBe('/api/profiles/k1/github')
+    expect(JSON.parse(init!.body as string)).toEqual({ username: 'roshm', force: true })
+    vi.unstubAllGlobals()
+  })
+})

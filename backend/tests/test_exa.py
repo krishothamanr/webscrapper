@@ -85,3 +85,16 @@ def test_bad_key_unavailable():
     exa, _ = capture(401, {})
     with pytest.raises(SourceUnavailable):
         exa.on_domains("Ada", ["kaggle.com"])
+
+
+def test_contents_request_shape_and_parse():
+    exa, seen = capture(body=ROSHINI | {"statuses": [{"id": "https://linkedin.com/in/roshini-m", "status": "success"}]})
+    hit = exa.contents("https://linkedin.com/in/roshini-m")
+    assert str(seen[0].url) == "https://api.exa.ai/contents"
+    assert json.loads(seen[0].content) == {"urls": ["https://linkedin.com/in/roshini-m"], "text": {"maxCharacters": 1500}}
+    assert hit.photo == PHOTO and hit.education[0].school == "Government College of Engineering, Salem"
+
+
+def test_contents_missing_is_none():
+    exa, _ = capture(body={"results": [], "statuses": [{"id": "x", "status": "error"}]})
+    assert exa.contents("https://linkedin.com/in/x") is None

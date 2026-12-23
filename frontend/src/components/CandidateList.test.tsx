@@ -83,4 +83,21 @@ describe('CandidateList', () => {
     render(<CandidateList candidates={[{ ...ada, linkedin_github: 'https://github.com/ada' }]} onPick={() => {}} onRefine={() => {}} />)
     expect(screen.getByRole('button', { name: /lovelace/i }).textContent).toContain('GitHub link found')
   })
+  test('shows From your link and Same email tags', () => {
+    const linked: Candidate = { ...jose, id: 'l1', name: 'Sridevi K', from_link: true }
+    const mail: Candidate = { ...jose, id: 'e1', name: 'Sridevi P', email_match: true }
+    render(<CandidateList candidates={[linked, mail]} onPick={() => {}} onRefine={() => {}} />)
+    expect(screen.getByText('From your link')).toBeTruthy()
+    expect(screen.getByText('Same email')).toBeTruthy()
+  })
+
+  test('divider appears only when tagged and untagged cards both exist', () => {
+    const linked: Candidate = { ...jose, id: 'l1', name: 'Sridevi K', from_link: true }
+    const other: Candidate = { ...jose, id: 'c9', name: 'Sridevi M' }
+    const { unmount } = render(<CandidateList candidates={[linked, other]} onPick={() => {}} onRefine={() => {}} />)
+    expect(screen.getByText('Other people named Sridevi M')).toBeTruthy()
+    unmount()
+    render(<CandidateList candidates={[ada, jose]} onPick={() => {}} onRefine={() => {}} />)
+    expect(screen.queryByText(/Other people named/)).toBeNull()
+  })
 })

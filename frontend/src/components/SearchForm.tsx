@@ -107,7 +107,7 @@ export function SearchForm({ initial, initialPdf, busy, onSubmit }: Props) {
             ? text.trim()
               ? 'Using the PDF, so the typed text is ignored.'
               : 'We read the PDF and build the profile straight away, no search needed.'
-            : 'Name first, then anything you know: college, company, city, links. Or attach their resume or LinkedIn PDF (profile → More → Save to PDF) to skip the search.'}
+            : 'Start with a name, email or profile link. Add college, company or city if you know them. Or attach their resume or LinkedIn PDF (profile → More → Save to PDF) to skip the search.'}
         </p>
       )}
     </form>

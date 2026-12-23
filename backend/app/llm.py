@@ -4,7 +4,7 @@ import re
 import openai
 from pydantic import BaseModel, ValidationError
 
-from app.links import normalize_url
+from app.links import EMAIL_RE, PERSONAL_MAIL, normalize_url
 from app.models import Analysis, Candidate, LookupRequest, Profile
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
@@ -58,6 +58,7 @@ class LinkedInFacts(BaseModel):
 
 
 class PortfolioFacts(BaseModel):
+    name: str | None = None
     headline: str | None
     email: str | None
     phone: str | None
@@ -70,6 +71,7 @@ class CandidateList(BaseModel):
 
 class QueryFields(BaseModel):
     name: str | None
+    email: str | None
     company: str | None
     city: str | None
     role: str | None
@@ -88,7 +90,11 @@ PARSE_RULES = (
     "`name`: the person's name only. `company`: their current employer if stated, otherwise their college. "
     "`city`: their town or city. `role`: every other detail about them in a few comma-separated words, "
     "such as job title, degree, branch, college when `company` holds the employer, and skills. "
-    "Link fields only for links in the text. Reply with JSON matching the schema."
+    "Link fields only for links in the text. "
+    "The name may be missing: a search can be only an email or only a profile link. `email`: an email address exactly as typed. "
+    "When no name is typed but an email is, guess the name from the part before @ (sridevi.k -> Sridevi K), or null if it is not a name. "
+    "When the email's domain belongs to an organisation rather than a personal mail provider, put the organisation's name in "
+    "`company` unless one was typed (zoho.com -> Zoho). Reply with JSON matching the schema."
 )
 
 
@@ -164,6 +170,30 @@ def _hit_payload(h: SearchHit) -> dict:
     return out
 
 
+# A plain name search already sends about 17k characters to the grouping step, close to the free LLM tier's
+# per-request token cap; extra pages found by email only join while the whole request stays under this.
+GROUP_BUDGET = 15_000
+
+
+def group_payload(req: LookupRequest, hits: list[SearchHit], gh_users: list[dict]) -> dict:
+    return {
+        "looking_for": req.model_dump(exclude_none=True),
+        "search_results": [_hit_payload(h) for h in hits],
+        "github_users": [{k: u.get(k) for k in ("login", "name", "html_url", "blog", "company", "location", "bio")} for u in gh_users],
+    }
+
+
+def extras_that_fit(req: LookupRequest, hits: list[SearchHit], gh_users: list[dict], extra: list[SearchHit]) -> list[SearchHit]:
+    """The extra pages that can join `hits` while the grouping request stays under GROUP_BUDGET characters,
+    so adding an email never makes a search's request bigger than is safe."""
+    kept: list[SearchHit] = []
+    for h in extra:
+        if len(json.dumps(group_payload(req, hits + kept + [h], gh_users))) > GROUP_BUDGET:
+            break
+        kept.append(h)
+    return kept
+
+
 class LLM:
     def __init__(self, client: openai.OpenAI, model: str, small_model: str | None = None, reasoning_effort: str | None = None):
         self.client = client
@@ -205,20 +235,24 @@ class LLM:
         f = self._ask(QueryFields, PARSE_RULES, text, self.small_model)
         typed = text.casefold()
         links = {k: getattr(f, k) for k in URL_FIELDS if getattr(f, k) and normalize_url(getattr(f, k)).split("://")[1].casefold() in typed}
+        email = (f.email or "").strip().rstrip(".,;").casefold()
+        email = email if EMAIL_RE.fullmatch(email) and email in typed else None
         name = (f.name or "").strip()
+        words = re.findall(r"[^\W\d_]+", name.casefold())
+        if not any(w in typed for w in words):
+            local = email.split("@")[0] if email else ""
+            name = name if words and all(w in local for w in words) else ""
+        company = f.company
+        if company and email and email.split("@")[1] in PERSONAL_MAIL and company.casefold() not in typed.replace(email, " "):
+            company = None
         if len(name) < 2:
+            name = ""
+        if not (name or email or links):
             return None
-        return LookupRequest(name=name[:100], company=f.company, city=f.city, role=f.role, **links)
+        return LookupRequest(name=name[:100] or None, email=email, company=company, city=f.city, role=f.role, **links)
 
     def group_candidates(self, req: LookupRequest, hits: list[SearchHit], gh_users: list[dict]) -> list[Candidate]:
-        payload = {
-            "looking_for": req.model_dump(exclude_none=True),
-            "search_results": [_hit_payload(h) for h in hits],
-            "github_users": [
-                {k: u.get(k) for k in ("login", "name", "html_url", "blog", "company", "location", "bio")} for u in gh_users
-            ],
-        }
-        return self._ask(CandidateList, RULES + GROUP_RULES, json.dumps(payload)).candidates
+        return self._ask(CandidateList, RULES + GROUP_RULES, json.dumps(group_payload(req, hits, gh_users))).candidates
 
     def extract_linkedin(self, text: str) -> LinkedInFacts:
         return self._ask(LinkedInFacts, RULES + " The text is a LinkedIn profile PDF export or a resume. `name` is the person's full name.", text[:MAX_TEXT])

@@ -136,4 +136,16 @@ describe('ProfileView', () => {
     await userEvent.click(screen.getByRole('button', { name: /download pdf/i }))
     expect(download).toHaveBeenCalledWith(minimal)
   })
+  test('profile shows provided email labelled you provided', () => {
+    render(<ProfileView profile={{ ...minimal, email_provided: 'sri@x.dev' }} onNewSearch={() => {}} />)
+    expect(screen.getByText('sri@x.dev')).toBeTruthy()
+    expect(screen.getByText('you provided')).toBeTruthy()
+  })
+
+  test('found email with the same value shows once', () => {
+    const email = { value: 'sri@x.dev', source_url: 'https://sri.dev' }
+    render(<ProfileView profile={{ ...minimal, email, email_provided: 'sri@x.dev' }} onNewSearch={() => {}} />)
+    expect(screen.getAllByText('sri@x.dev')).toHaveLength(1)
+    expect(screen.queryByText('you provided')).toBeNull()
+  })
 })

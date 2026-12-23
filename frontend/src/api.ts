@@ -1,4 +1,4 @@
-import type { Candidate, Job, LookupRequest, Pin, PinDetail, SavedProfile, SearchDetail, SearchEntry } from './types'
+import type { Candidate, Job, LookupRequest, Pin, PinDetail, Profile, SavedProfile, SearchDetail, SearchEntry } from './types'
 
 export class AuthError extends Error {}
 export class ApiError extends Error {}
@@ -83,6 +83,25 @@ export const listPins = () => call<Pin[]>('/api/pins')
 export const getPin = (pinId: string) => call<PinDetail>(`/api/pins/${id(pinId)}`)
 export const saveNote = (pinId: string, note: string) => send<Pin>(`/api/pins/${id(pinId)}`, { note }, 'PATCH')
 export const unpin = (pinId: string) => call<void>(`/api/pins/${id(pinId)}`, { method: 'DELETE' })
+
+export async function confirmGithub(key: string, username: string, force = false): Promise<{ job_id: string } | { conflict: string }> {
+  const res = await fetch(`/api/profiles/${id(key)}/github`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'profile-scout' },
+    body: JSON.stringify({ username, force }),
+  }).catch(() => {
+    throw new ApiError("Can't reach the server. Check your connection and try again.")
+  })
+  const body = await res.json().catch(() => null)
+  if (res.status === 409 && body?.detail === 'conflict') return { conflict: body.linkedin_url as string }
+  if (res.status === 401) throw new AuthError(typeof body?.detail === 'string' ? body.detail : 'Log in first')
+  if (res.status === 409) throw new ApiError('Already adding a GitHub to this profile. Wait for it to finish.')
+  if (!res.ok) throw new ApiError(typeof body?.detail === 'string' ? body.detail : `Request failed (${res.status})`)
+  return body as { job_id: string }
+}
+export const removeGithub = (key: string) => call<Profile>(`/api/profiles/${id(key)}/github/remove`, { method: 'POST' })
+export const setGithubHidden = (key: string, username: string, hidden: boolean) =>
+  send<Profile>(`/api/profiles/${id(key)}/hidden`, { username, hidden })
 
 export async function pollProfile(jobId: string, onUpdate: (j: Job) => void) {
   for (;;) {

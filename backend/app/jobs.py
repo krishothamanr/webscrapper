@@ -5,9 +5,12 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from app.models import STEP_LABELS, Job, Profile, Step
+from app.models import STEP_LABELS, Job, Profile, Step, StepKey
 
 log = logging.getLogger(__name__)
+
+
+FAILED = "Something went wrong building this profile. Try again."
 
 
 class BusyError(Exception):
@@ -24,7 +27,8 @@ class JobStore:
         self.lock = threading.Lock()
         self.pool = ThreadPoolExecutor(max_running)
 
-    def start(self, fn: Callable[[Callable[[Step], None]], Profile], owner: object) -> str:
+    def start(self, fn: Callable[[Callable[[Step], None]], Profile], owner: object, keys: list[StepKey] | None = None,
+              error: str = FAILED) -> str:
         with self.lock:
             now = time.monotonic()
             for job_id in [j for j, t in self.finished.items() if now - t >= self.ttl]:
@@ -32,13 +36,13 @@ class JobStore:
             if sum(j.status == "running" for j in self.jobs.values()) >= self.max_running:
                 raise BusyError
             job_id = uuid.uuid4().hex
-            steps = [Step(key=k, label=label, state="pending") for k, label in STEP_LABELS.items()]
+            steps = [Step(key=k, label=STEP_LABELS[k], state="pending") for k in keys or STEP_LABELS]
             self.jobs[job_id] = Job(id=job_id, status="running", steps=steps)
             self.owners[job_id] = owner
-        self.pool.submit(self._run, job_id, fn)
+        self.pool.submit(self._run, job_id, fn, error)
         return job_id
 
-    def _run(self, job_id: str, fn) -> None:
+    def _run(self, job_id: str, fn, error: str = FAILED) -> None:
         def on_step(step: Step) -> None:
             with self.lock:
                 job = self.jobs[job_id]
@@ -49,7 +53,7 @@ class JobStore:
             update = {"status": "done", "profile": profile}
         except Exception:
             log.exception("profile job %s failed", job_id)
-            update = {"status": "error", "error": "Something went wrong building this profile. Try again."}
+            update = {"status": "error", "error": error}
         with self.lock:
             self.jobs[job_id] = self.jobs[job_id].model_copy(update=update)
             self.finished[job_id] = time.monotonic()

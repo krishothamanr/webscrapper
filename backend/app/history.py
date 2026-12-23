@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -23,7 +24,8 @@ def _oid(id_: str) -> ObjectId:
 
 
 def label_for(req: LookupRequest) -> str:
-    return ", ".join(v for v in (req.name, req.role, req.company, req.city) if v)[:200]
+    label = ", ".join(v for v in (req.name, req.role, req.company, req.city) if v)
+    return (label or req.email or req.github_url or req.linkedin_url or req.portfolio_url or "")[:200]
 
 
 def new_search(db: Database, user_id, label: str, req: LookupRequest | None = None) -> str:
@@ -41,6 +43,40 @@ def save_profile(db: Database, user_id, search_id: str, key: str, profile: Profi
     if label:
         update["$set"] = {"label": label[:200]}
     db.searches.update_one({"_id": _oid(search_id), "user_id": user_id}, update, upsert=True)
+
+
+UNSET = object()
+
+
+@dataclass
+class Copies:
+    profile: dict
+    before: dict | None
+    request: dict | None
+    in_search: bool
+    pin_id: ObjectId | None
+
+
+def find_copies(db: Database, user_id, key: str) -> Copies | None:
+    """A built profile's saved copies: its search entry (preferred) and its pin."""
+    search = db.searches.find_one({"user_id": user_id, "profiles.key": key})
+    entry = next((p for p in search["profiles"] if p["key"] == key), None) if search else None
+    pin = db.pins.find_one({"user_id": user_id, "key": key})
+    src = entry or pin
+    if not src:
+        return None
+    return Copies(src["profile"], src.get("before_github"), search.get("request") if entry else None, bool(entry), pin["_id"] if pin else None)
+
+
+def write_copies(db: Database, user_id, key: str, profile: dict, before=UNSET) -> None:
+    """Set the profile on every copy; `before` sets the version Remove restores (None clears it). Pin notes stay."""
+    for coll, query, field in ((db.searches, {"user_id": user_id, "profiles.key": key}, "profiles.$."), (db.pins, {"user_id": user_id, "key": key}, "")):
+        update: dict = {"$set": {f"{field}profile": profile}}
+        if before is None:
+            update["$unset"] = {f"{field}before_github": ""}
+        elif before is not UNSET:
+            update["$set"][f"{field}before_github"] = before
+        coll.update_one(query, update)
 
 
 def unsaved_search_id() -> str:

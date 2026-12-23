@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import type { Analysis, Point, Profile, Sourced } from '../types'
+import { removeGithub } from '../api'
 import { Avatar } from './Avatar'
+import { PossibleGithub } from './PossibleGithub'
 import { ArrowUpRight, Download, Spinner } from './icons'
 import { SourceLink, hostOf } from './SourceLink'
 
@@ -52,6 +54,7 @@ const PROOF: Record<string, string> = {
   'links-back': 'Links back to them',
   'same-email': 'Same email',
   'search-match': 'Search match',
+  verified: 'Verified',
 }
 
 function Proof({ by }: { by: string }) {
@@ -138,14 +141,25 @@ function DownloadPdf({ profile }: { profile: Profile }) {
   )
 }
 
-type Props = { profile: Profile; onNewSearch: () => void; actions?: ReactNode }
+type Props = { profile: Profile; onNewSearch: () => void; actions?: ReactNode; profileKey?: string; onProfileChange?: (p: Profile) => void }
 
-export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
+export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onProfileChange }: Props) {
+  const [removeError, setRemoveError] = useState<string | null>(null)
+  async function remove() {
+    if (!profileKey || !onProfileChange) return
+    setRemoveError(null)
+    try {
+      onProfileChange(await removeGithub(profileKey))
+    } catch (e) {
+      setRemoveError(e instanceof Error ? e.message : 'Something went wrong. Try again.')
+    }
+  }
   const links = [
     p.linkedin_url && { label: 'LinkedIn', url: p.linkedin_url },
     p.github_url && { label: 'GitHub', url: p.github_url },
     p.portfolio_url && { label: 'Portfolio', url: p.portfolio_url },
   ].filter(Boolean) as { label: string; url: string }[]
+  const provided = p.email_provided && p.email_provided !== p.email?.value ? p.email_provided : null
   const contacts = [p.location, p.email, p.phone].filter(Boolean) as Sourced[]
 
   return (
@@ -162,13 +176,18 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
                 {p.headline.value} <SourceLink url={p.headline.source_url} />
               </p>
             )}
-            {contacts.length > 0 && (
+            {(contacts.length > 0 || provided) && (
               <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px] text-ink">
                 {contacts.map((c) => (
                   <li key={c.value} className="flex items-baseline gap-1.5">
                     {c.value} <SourceLink url={c.source_url} />
                   </li>
                 ))}
+                {provided && (
+                  <li className="flex items-baseline gap-1.5">
+                    {provided} <span className="font-mono text-[11px] text-muted">you provided</span>
+                  </li>
+                )}
               </ul>
             )}
           </div>
@@ -279,24 +298,24 @@ export function ProfileView({ profile: p, onNewSearch, actions }: Props) {
                   ))}
                 </div>
               )}
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap items-baseline gap-3">
                 <SourceLink url={p.github.source_url || p.github.url} />
+                {p.github.confirmed_by === 'verified' && profileKey && onProfileChange && (
+                  <button type="button" onClick={() => void remove()} className="text-xs text-muted underline underline-offset-4 hover:text-ink">
+                    Remove this GitHub
+                  </button>
+                )}
               </div>
+              {removeError && (
+                <p role="alert" className="mt-2 text-xs text-skip">
+                  {removeError}
+                </p>
+              )}
             </Section>
           )}
           {!p.github && (p.possible_github ?? []).length > 0 && (
             <Section title="Possible GitHub">
-              <p className="text-xs text-skip">Unverified. Nothing links these to this person, so check before using.</p>
-              <ul className="mt-3 flex flex-col gap-3">
-                {(p.possible_github ?? []).map((g) => (
-                  <li key={g.url} className="grid gap-0.5">
-                    <OutLink href={g.url}>{g.username}</OutLink>
-                    <span className="text-xs text-muted">
-                      {g.public_repos} repos{g.updated_at ? ` · active ${month(g.updated_at)}` : ''} · {g.clues.join(', ')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <PossibleGithub profile={p} profileKey={profileKey} onProfileChange={onProfileChange} />
             </Section>
           )}
           {links.length > 0 && (

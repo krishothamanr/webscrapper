@@ -7,6 +7,7 @@ import pytest
 
 from app.llm import GROUP_RULES, LLM, keep_known_urls, verbatim_or_none
 from app.models import Candidate, LookupRequest, Profile, Sourced
+from pydantic import ValidationError
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import SearchHit
 
@@ -136,7 +137,7 @@ def test_write_summary_drops_unsourced_points():
 
 
 def parsed(**fields):
-    base = {"name": None, "company": None, "city": None, "role": None, "github_url": None, "linkedin_url": None, "portfolio_url": None}
+    base = {"name": None, "email": None, "company": None, "city": None, "role": None, "github_url": None, "linkedin_url": None, "portfolio_url": None}
     return json.dumps(base | fields)
 
 
@@ -164,6 +165,42 @@ def test_parse_query_drops_links_not_in_text():
 
 def test_parse_query_without_name_returns_none():
     assert LLM(FakeClient(parsed(company="Zoho")), "m").parse_query("someone at zoho") is None
+
+
+def test_parse_nothing_returns_none():
+    assert LLM(FakeClient(parsed()), "m").parse_query("hello") is None
+
+
+def test_parse_email_only():
+    client = FakeClient(parsed(name="Sridevi K", email="sridevi.k@zoho.com", company="Zoho"))
+    req = LLM(client, "m").parse_query("sridevi.k@zoho.com")
+    assert (req.name, req.email, req.company) == ("Sridevi K", "sridevi.k@zoho.com", "Zoho")
+
+
+def test_parse_email_case_and_punctuation():
+    req = LLM(FakeClient(parsed(email="Sridevi@Gmail.com.")), "m").parse_query("find Sridevi@Gmail.com.")
+    assert req.email == "sridevi@gmail.com"
+
+
+def test_parse_drops_invented_email():
+    req = LLM(FakeClient(parsed(name="Ada", email="ada@made.up")), "m").parse_query("Ada Lovelace")
+    assert req.email is None and req.name == "Ada"
+
+
+def test_parse_drops_name_not_in_email_when_no_name_typed():
+    req = LLM(FakeClient(parsed(name="Xavier", email="xyz123@gmail.com")), "m").parse_query("xyz123@gmail.com")
+    assert req.name is None and req.email == "xyz123@gmail.com"
+
+
+def test_parse_drops_company_from_personal_domain():
+    req = LLM(FakeClient(parsed(name="Sridevi", email="sridevi@gmail.com", company="Gmail")), "m").parse_query("sridevi@gmail.com")
+    assert req.company is None and req.name == "Sridevi"
+
+
+def test_parse_link_only():
+    client = FakeClient(parsed(github_url="https://github.com/sridevi14/"))
+    req = LLM(client, "m").parse_query("https://github.com/sridevi14/")
+    assert req.name is None and req.github_url == "https://github.com/sridevi14/"
 
 
 def test_parse_query_uses_small_model():
@@ -215,3 +252,28 @@ def test_group_candidates_sends_history_but_schema_hides_it():
     assert sent["education"] == ["Government College of Engineering, Salem, BE, 2019-2023"]
     schema = json.dumps(client.calls[0]["response_format"])
     assert "education" not in schema and "experience" not in schema
+
+
+def test_lookup_request_needs_one_clue():
+    with pytest.raises(ValidationError):
+        LookupRequest()
+    assert LookupRequest(email="a@b.co").email == "a@b.co"
+    assert LookupRequest(github_url="https://github.com/x").name is None
+    assert LookupRequest(name="Ada").name == "Ada"
+
+
+def test_old_profile_dict_still_validates():
+    p = Profile.model_validate({"name": "Ada", "github": None, "possible_github": [], "notes": []})
+    assert p.hidden_github == [] and p.email_provided is None
+
+
+def test_extras_that_fit_keeps_small_and_drops_over_budget():
+    from app.llm import GROUP_BUDGET, extras_that_fit
+    from app.sources.exa import SearchHit
+    small = [SearchHit(f"https://x.dev/{i}", "t", "y" * 50) for i in range(3)]
+    req = LookupRequest(name="Sridevi")
+    assert extras_that_fit(req, [], [], small) == small
+    big = [SearchHit(f"https://big.dev/{i}", "t", "z" * 800) for i in range(GROUP_BUDGET // 800 + 2)]
+    assert extras_that_fit(req, big, [], small) == []
+    users = [{"login": f"u{i}", "bio": "b" * 2000} for i in range(GROUP_BUDGET // 2000 + 1)]
+    assert extras_that_fit(req, [], users, small) == []

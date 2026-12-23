@@ -76,3 +76,13 @@ class ExaClient:
 
     def on_domains(self, query: str, domains: list[str]) -> list[SearchHit]:
         return self._search({"query": query, "includeDomains": domains, "objective": CODING_OBJECTIVE})
+
+    def contents(self, url: str) -> SearchHit | None:
+        """One page (such as a LinkedIn profile) read by its link; None when Exa can't open it."""
+        r = send("Exa", self.http, "POST", "https://api.exa.ai/contents",
+                 json={"urls": [url], "text": {"maxCharacters": 1500}}, headers={"x-api-key": self.api_key})
+        body = r.json()
+        if any(st.get("status") != "success" for st in body.get("statuses", [])):
+            return None
+        results = body.get("results", [])
+        return _hit(results[0]) if results else None

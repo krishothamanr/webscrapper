@@ -31,7 +31,7 @@ import { shouldAutoBuild } from './lib'
 import type { Candidate, Job, LookupRequest, Profile, SavedProfile } from './types'
 
 type Screen = 'checking' | 'landing' | 'auth' | 'form' | 'candidates' | 'building' | 'profile' | 'history' | 'pinned'
-type View = { profile: Profile; from: 'search' | 'history' | 'pinned'; saved?: SavedProfile; pinId?: string }
+type View = { profile: Profile; from: 'search' | 'history' | 'pinned'; saved?: SavedProfile; pinId?: string; key?: string }
 
 const BACK = { search: 'Back to results', history: 'Back to history', pinned: 'Back to pinned' } as const
 
@@ -50,6 +50,7 @@ const LINKS = { github_url: 'GitHub link', linkedin_url: 'LinkedIn link', portfo
 function Understood({ req }: { req: LookupRequest }) {
   const parts = [
     req.name,
+    req.email,
     req.company,
     req.city,
     req.role,
@@ -184,7 +185,7 @@ export default function App() {
       const final = await pollProfile(started.job_id, (j) => mine === run.current && setJob(j))
       if (mine !== run.current) return
       if (final.status === 'done' && final.profile) {
-        setView({ profile: final.profile, from: 'search', saved: { searchId: started.search_id, key: started.key } })
+        setView({ profile: final.profile, from: 'search', saved: { searchId: started.search_id, key: started.key }, key: started.key })
         setScreen('profile')
       }
       else setError(final.error ?? 'Something went wrong building this profile. Try again.')
@@ -242,12 +243,15 @@ export default function App() {
     void openSaved(async () => {
       const found = (await getSearch(id)).profiles.find((p) => p.key === key)
       if (!found) throw new Error('That profile is gone.')
-      return { profile: found.profile, from: 'history', saved: { searchId: id, key } }
+      return { profile: found.profile, from: 'history', saved: { searchId: id, key }, key }
     })
   }
 
   function openPin(pinId: string) {
-    void openSaved(async () => ({ profile: (await getPin(pinId)).profile, from: 'pinned', pinId }))
+    void openSaved(async () => {
+      const pinned = await getPin(pinId)
+      return { profile: pinned.profile, from: 'pinned', pinId, key: pinned.key }
+    })
   }
 
   async function pin() {
@@ -435,6 +439,8 @@ export default function App() {
           <ProfileView
             profile={view.profile}
             onNewSearch={startOver}
+            profileKey={view.key}
+            onProfileChange={(profile) => setView((v) => v && { ...v, profile })}
             actions={
               <>
                 {view.pinId ? (

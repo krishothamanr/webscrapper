@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic import BaseModel, BeforeValidator, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
@@ -26,13 +26,20 @@ PhotoUrl = Annotated[str | None, BeforeValidator(safe_photo)]
 
 
 class LookupRequest(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
+    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254)] | None = None
     company: OptText = None
     city: OptText = None
     role: OptText = None
     github_url: OptText = None
     linkedin_url: OptText = None
     portfolio_url: OptText = None
+
+    @model_validator(mode="after")
+    def _has_a_clue(self):
+        if not (self.name or self.email or self.github_url or self.linkedin_url or self.portfolio_url):
+            raise ValueError("Give a name, email or profile link")
+        return self
 
 
 class SearchText(BaseModel):
@@ -75,6 +82,9 @@ class Candidate(BaseModel):
     experience: SkipJsonSchema[list[Experience]] = []
     education: SkipJsonSchema[list[Education]] = []
     photo_url: SkipJsonSchema[PhotoUrl] = None
+    from_link: SkipJsonSchema[bool] = False
+    email_match: SkipJsonSchema[bool] = False
+    linkedin_via: SkipJsonSchema[str | None] = None
     pinned: bool = False
 
 
@@ -90,7 +100,7 @@ class GitHubStats(BaseModel):
     followers: int
     total_stars: int
     top_languages: list[str]
-    confirmed_by: Literal["you-provided", "self-linked", "links-back", "same-email"] = "self-linked"
+    confirmed_by: Literal["you-provided", "self-linked", "links-back", "same-email", "verified"] = "self-linked"
     source_url: str = ""
     also: list[str] = []
 
@@ -140,6 +150,7 @@ class Profile(BaseModel):
     headline: Sourced | None = None
     location: Sourced | None = None
     email: Sourced | None = None
+    email_provided: str | None = None
     phone: Sourced | None = None
     summary: str | None = None
     analysis: Analysis | None = None
@@ -151,6 +162,7 @@ class Profile(BaseModel):
     skills: list[Sourced] = []
     github: GitHubStats | None = None
     possible_github: list[PossibleGitHub] = []
+    hidden_github: list[str] = []
     projects: list[Project] = []
     other_links: list[OtherLink] = []
     sources: list[str] = []

@@ -1,4 +1,5 @@
 import logging
+import threading
 from functools import lru_cache
 from typing import Annotated
 
@@ -6,16 +7,17 @@ import httpx
 import openai
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app import auth, history
 from app.auth import DB, User, guard
 from app.config import get_settings
 from app.jobs import BusyError, JobStore
 from app.llm import LLM
-from app.models import Candidate, CandidatesResponse, Job, LookupRequest, SearchText
+from app.models import Candidate, CandidatesResponse, Job, LookupRequest, Profile, SearchText
 from app.photos import fetch_photo
-from app.pipeline import Sources, build_profile, candidate_from_document, find_candidates
+from app.link_search import LinkError
+from app.pipeline import CONFIRM_STEPS, NoEmailMatch, Sources, add_github, github_conflict, build_profile, candidate_from_document, find_candidates
 from app.sources.errors import SourceLimitError, SourceUnavailable
 from app.sources.exa import ExaClient
 from app.sources.github import GitHubClient
@@ -68,6 +70,16 @@ def source_limit(_: Request, e: SourceLimitError):
     return JSONResponse({"detail": f"{e.service} free limit reached. Try again later."}, status_code=429)
 
 
+@app.exception_handler(LinkError)
+def link_error(_: Request, e: LinkError):
+    return JSONResponse({"detail": f"Couldn't open that {e.kind} link. Check it, or search by name."}, status_code=422)
+
+
+@app.exception_handler(NoEmailMatch)
+def no_email_match(_: Request, e: NoEmailMatch):
+    return JSONResponse({"detail": "No one found with this email. Add their name or college to search more widely."}, status_code=404)
+
+
 @app.exception_handler(SourceUnavailable)
 def source_unavailable(_: Request, e: SourceUnavailable):
     logging.getLogger("uvicorn.error").warning("%s", e)
@@ -87,7 +99,7 @@ def photo(url: str, _: User, http: Annotated[httpx.Client, Depends(get_photo_htt
 def parse(body: SearchText, s: SourcesDep, _: User) -> LookupRequest:
     req = s.llm.parse_query(body.text)
     if not req:
-        raise HTTPException(422, "Couldn't spot a name in that. Start with the person's name.")
+        raise HTTPException(422, "Couldn't spot a name, email or profile link in that.")
     return req
 
 
@@ -158,3 +170,91 @@ def get_profile(job_id: str, store: JobsDep, user: User) -> Job:
     if not job:
         raise HTTPException(404, "Profile job not found")
     return job
+
+
+CONFIRM_FAILED = "Couldn't read GitHub right now. Try again later."
+_confirming: set[str] = set()
+_confirming_lock = threading.Lock()
+
+
+class GitHubChoice(BaseModel):
+    username: str = Field(min_length=1, max_length=39)
+    force: bool = False
+
+
+class HiddenChoice(BaseModel):
+    username: str = Field(min_length=1, max_length=39)
+    hidden: bool
+
+
+def _copies(db, user: dict, key: str) -> history.Copies:
+    if not (copies := history.find_copies(db, user["_id"], key)):
+        raise HTTPException(404, "Profile not found")
+    return copies
+
+
+def _busy() -> JSONResponse:
+    return JSONResponse({"detail": "busy"}, status_code=409)
+
+
+@app.post("/api/profiles/{key}/github", status_code=202, dependencies=[Access])
+def confirm_github(key: str, body: GitHubChoice, s: SourcesDep, store: JobsDep, user: User, db: DB):
+    copies = _copies(db, user, key)
+    profile = Profile.model_validate(copies.profile)
+    username = next((g.username for g in profile.possible_github if g.username.casefold() == body.username.casefold()), None)
+    if not username:
+        raise HTTPException(422, "That GitHub isn't one of the possible accounts")
+    with _confirming_lock:
+        if key in _confirming:
+            return _busy()
+        _confirming.add(key)
+    started = False
+    try:
+        if not body.force and (other := github_conflict(profile, username, s)):
+            return JSONResponse({"detail": "conflict", "linkedin_url": other}, status_code=409)
+        try:
+            req = LookupRequest.model_validate(copies.request) if copies.request else None
+        except ValidationError:
+            req = None
+
+        def work(on_step):
+            try:
+                new = add_github(profile, username, req, s, on_step)
+                history.write_copies(db, user["_id"], key, new.model_dump(mode="json"), before=copies.profile)
+                return new
+            finally:
+                _confirming.discard(key)
+
+        try:
+            job_id = store.start(work, user["_id"], CONFIRM_STEPS, error=CONFIRM_FAILED)
+        except BusyError:
+            raise HTTPException(429, "Busy — try again in a minute")
+        started = True
+        return {"job_id": job_id}
+    finally:
+        if not started:
+            _confirming.discard(key)
+
+
+@app.post("/api/profiles/{key}/github/remove", dependencies=[Access])
+def remove_github(key: str, user: User, db: DB) -> dict:
+    copies = _copies(db, user, key)
+    if key in _confirming:
+        return _busy()
+    if not copies.before:
+        raise HTTPException(404, "Nothing to remove")
+    history.write_copies(db, user["_id"], key, copies.before, before=None)
+    return copies.before
+
+
+@app.post("/api/profiles/{key}/hidden", dependencies=[Access])
+def hide_github(key: str, body: HiddenChoice, user: User, db: DB) -> dict:
+    copies = _copies(db, user, key)
+    profile = Profile.model_validate(copies.profile)
+    known = {g.username for g in profile.possible_github} | set(profile.hidden_github)
+    if body.username not in known:
+        raise HTTPException(422, "That GitHub isn't one of the possible accounts")
+    hidden = [u for u in profile.hidden_github if u != body.username] + ([body.username] if body.hidden else [])
+    updated = {**copies.profile, "hidden_github": hidden}
+    history.write_copies(db, user["_id"], key, updated)
+    return updated

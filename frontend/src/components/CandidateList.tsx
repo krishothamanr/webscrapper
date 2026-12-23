@@ -15,6 +15,8 @@ const latestJob = (c: Candidate) => c.experience?.[0] && `${c.experience[0].titl
 
 const headlineOf = (c: Candidate) => c.headline || latestJob(c)
 
+const tagOf = (c: Candidate) => (c.from_link ? 'From your link' : c.email_match ? 'Same email' : null)
+
 const haystack = (c: Candidate) =>
   fold(
     [c.name, c.headline, c.location, ...(c.education ?? []).map((e) => e.school), ...(c.experience ?? []).map((e) => e.company)]
@@ -51,6 +53,8 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
   }
 
   const shown = candidates.filter((c) => haystack(c).includes(fold(query.trim())))
+  const firstOther = shown.findIndex((c) => !tagOf(c))
+  const divideAt = firstOther > 0 ? firstOther : -1
 
   return (
     <div className="flex flex-col gap-5">
@@ -86,8 +90,11 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
       )}
 
       <ul className="-mr-2 flex max-h-[min(60vh,560px)] flex-col gap-2 overflow-y-auto pr-2">
-        {shown.map((c) => (
+        {shown.map((c, i) => (
           <li key={c.id}>
+            {i === divideAt && (
+              <p className="mt-2 mb-2 border-t border-line pt-3 text-xs font-medium tracking-wide text-muted uppercase">Other people named {c.name}</p>
+            )}
             <button
               type="button"
               onClick={() => onPick(c)}
@@ -108,6 +115,7 @@ export function CandidateList({ candidates, onPick, onRefine }: Props) {
                 {studied(c) && <span className="text-[15px] text-soft">Studied at {studied(c)}</span>}
                 <span className="text-sm text-muted">{c.why}</span>
                 <span className="mt-1 flex flex-wrap gap-1.5">
+                  {tagOf(c) && <span className="rounded-full bg-glow/15 px-2.5 py-0.5 text-xs font-medium text-glow">{tagOf(c)}</span>}
                   {linksOf(c).map((l) => (
                     <span key={l} className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-soft">
                       {l}

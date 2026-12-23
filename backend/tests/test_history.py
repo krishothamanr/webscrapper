@@ -1,6 +1,8 @@
 import pytest
 
 import app.main as main
+from app.history import label_for
+from app.models import LookupRequest
 from app.jobs import JobStore
 from tests.conftest import sign_up
 from tests.test_api import REQ, post_profile, wait
@@ -109,3 +111,9 @@ def test_history_needs_login(client):
     client.cookies.clear()
     assert client.get("/api/history").status_code == 401
     assert client.get("/api/pins").status_code == 401
+
+
+def test_label_for_falls_back():
+    assert label_for(LookupRequest(name="Ada", company="Zoho")) == "Ada, Zoho"
+    assert label_for(LookupRequest(email="a@b.co")) == "a@b.co"
+    assert label_for(LookupRequest(github_url="https://github.com/x")) == "https://github.com/x"
