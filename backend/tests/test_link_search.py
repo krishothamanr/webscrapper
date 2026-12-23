@@ -177,6 +177,6 @@ def test_profile_note_when_linkedin_via():
         education=LI_HIT.education,
     )
     p = build_profile(c, LookupRequest(github_url=GH), None, sources(github=gh(sridevi14=user)), lambda st: None)
-    assert "LinkedIn confirmed: Linked from their GitHub" in p.notes
+    assert p.linkedin_via == "Linked from their GitHub"
     assert (p.linkedin_url, p.github_url) == (LI, GH)
     assert p.experience[0].company == "Zoho" and p.education[0].school == "Chennai Institute of Technology"

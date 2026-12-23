@@ -155,10 +155,10 @@ export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onPr
     }
   }
   const links = [
-    p.linkedin_url && { label: 'LinkedIn', url: p.linkedin_url },
+    p.linkedin_url && { label: 'LinkedIn', url: p.linkedin_url, via: p.linkedin_via },
     p.github_url && { label: 'GitHub', url: p.github_url },
     p.portfolio_url && { label: 'Portfolio', url: p.portfolio_url },
-  ].filter(Boolean) as { label: string; url: string }[]
+  ].filter(Boolean) as { label: string; url: string; via?: string | null }[]
   const provided = p.email_provided && p.email_provided !== p.email?.value ? p.email_provided : null
   const contacts = [p.location, p.email, p.phone].filter(Boolean) as Sourced[]
 
@@ -313,7 +313,7 @@ export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onPr
               )}
             </Section>
           )}
-          {!p.github && (p.possible_github ?? []).length > 0 && (
+          {!p.github && (
             <Section title="Possible GitHub">
               <PossibleGithub profile={p} profileKey={profileKey} onProfileChange={onProfileChange} />
             </Section>
@@ -323,7 +323,10 @@ export function ProfileView({ profile: p, onNewSearch, actions, profileKey, onPr
               <ul className="flex flex-col gap-2.5">
                 {links.map((l) => (
                   <li key={l.label} className="flex items-baseline justify-between gap-3">
-                    <OutLink href={l.url}>{l.label}</OutLink>
+                    <span className="flex items-baseline gap-2">
+                      <OutLink href={l.url}>{l.label}</OutLink>
+                      {l.via && <span className="text-xs text-muted">{l.via}</span>}
+                    </span>
                     <span className="truncate font-mono text-xs text-muted">{hostOf(l.url)}</span>
                   </li>
                 ))}

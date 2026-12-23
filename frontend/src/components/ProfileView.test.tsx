@@ -103,6 +103,17 @@ describe('ProfileView', () => {
     expect(screen.getByText(/4 repos · name, city/)).toBeTruthy()
   })
 
+  test('no GitHub at all still shows Possible GitHub with an empty note', () => {
+    render(<ProfileView profile={{ ...minimal, github: null, possible_github: [] }} onNewSearch={() => {}} />)
+    expect(screen.getByText('Possible GitHub')).toBeTruthy()
+    expect(screen.getByText('No possible GitHub found.')).toBeTruthy()
+  })
+
+  test('links show where the LinkedIn came from', () => {
+    render(<ProfileView profile={{ ...minimal, linkedin_url: 'https://linkedin.com/in/ada', linkedin_via: 'Linked from their GitHub' }} onNewSearch={() => {}} />)
+    expect(screen.getByText('Linked from their GitHub')).toBeTruthy()
+  })
+
   test('strengths and gaps show the level and cite their sources', () => {
     const profile: Profile = {
       ...minimal,

@@ -115,6 +115,7 @@ export type Profile = {
   skills: Sourced[]
   github: GitHubStats | null
   possible_github?: PossibleGitHub[]
+  linkedin_via?: string | null
   hidden_github?: string[]
   projects: Project[]
   other_links: OtherLink[]

@@ -171,6 +171,7 @@ class Profile(BaseModel):
     summary: str | None = None
     analysis: Analysis | None = None
     linkedin_url: str | None = None
+    linkedin_via: str | None = None
     github_url: str | None = None
     portfolio_url: str | None = None
     experience: list[Experience] = []

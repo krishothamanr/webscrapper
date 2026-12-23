@@ -690,3 +690,33 @@ def test_grouping_cannot_set_link_or_email_tags():
     exa = FakeExa(people=[SearchHit("https://linkedin.com/in/ada", "Ada Lovelace", "Ada")])
     out = find_candidates(REQ, sources(exa=exa, github=FakeGitHub(users={}, social={}), llm=FakeLLM(groups=[fake])))
     assert [(c.email_match, c.from_link, c.linkedin_via) for c in out] == [(False, False, None)]
+
+
+SEARCHED = REQ.model_copy(update={"github_url": "https://github.com/adacodes"})
+
+
+def test_pasted_github_is_first_possible_on_other_cards():
+    gh = FakeGitHub(users={"adacodes": gh_user("adacodes", name="Ada Lovelace", public_repos=4)}, social={}, found=[])
+    p, _ = run(NOGH, SEARCHED, sources(github=gh))
+    assert p.github is None
+    assert p.possible_github[0].username == "adacodes"
+    assert "the GitHub you searched with" in p.possible_github[0].clues
+
+
+def test_pasted_github_combines_when_it_links_this_linkedin():
+    gh = FakeGitHub(users={"adacodes": gh_user("adacodes", public_repos=4)}, social={"adacodes": ["https://www.linkedin.com/in/ada"]}, found=[])
+    p, _ = run(NOGH, SEARCHED, sources(github=gh))
+    assert p.github.username == "adacodes" and p.github.confirmed_by == "links-back"
+
+
+def test_pasted_github_combines_when_this_linkedin_mentions_it():
+    gh = FakeGitHub(users={"adacodes": gh_user("adacodes", public_repos=4)}, social={}, found=[])
+    p, _ = run(NOGH.model_copy(update={"linkedin_github": "https://github.com/adacodes"}), SEARCHED, sources(github=gh))
+    assert p.github.username == "adacodes" and p.github.confirmed_by == "self-linked"
+
+
+def test_profile_says_where_the_linkedin_came_from():
+    gh = FakeGitHub(users={}, social={}, found=[])
+    assert run(NOGH, REQ, sources(github=gh))[0].linkedin_via == "Found by search"
+    linked = NOGH.model_copy(update={"from_link": True})
+    assert run(linked, REQ.model_copy(update={"linkedin_url": "https://linkedin.com/in/ada"}), sources(github=gh))[0].linkedin_via == "From your link"

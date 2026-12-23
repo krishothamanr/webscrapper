@@ -57,7 +57,11 @@ export function PossibleGithub({ profile: p, profileKey, onProfileChange }: Prop
 
   return (
     <>
-      <p className="text-xs text-skip">Unverified. Nothing links these to this person, so check before using.</p>
+      {shown.length === 0 ? (
+        <p className="text-xs text-muted">No possible GitHub found.</p>
+      ) : (
+        <p className="text-xs text-skip">Unverified. Nothing links these to this person, so check before using.</p>
+      )}
       <ul className="mt-3 flex flex-col gap-3">
         {shown.map((g) => (
           <li key={g.url} className="grid gap-1.5">

@@ -204,7 +204,12 @@ def _pick(accounts: list[tuple[dict, str, str]]) -> GitHubFind:
     return user, how, source, [u["html_url"] for u, _, _ in rest]
 
 
-def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]], s: Sources) -> tuple[GitHubFind | None, list[PossibleGitHub]]:
+SEARCHED_CLUE = "the GitHub you searched with"
+
+
+def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]], s: Sources,
+                 searched: str | None = None) -> tuple[GitHubFind | None, list[PossibleGitHub]]:
+    """`searched` is a GitHub login typed with the search for a different card: a strong lead, joined only with proof."""
     gh = s.github
     if req.github_url and (login := username_from_url(req.github_url)) and (user := gh.user(login)):
         return (user, "you-provided", req.github_url, []), []
@@ -232,6 +237,9 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
             if clue and clue not in clues:
                 clues.append(clue)
 
+    if searched:
+        lead(searched, SEARCHED_CLUE)
+    on_linkedin = {x.casefold() for x in github_logins(c.linkedin_github or "")}
     for login in github_logins(c.linkedin_github or ""):
         lead(login, "linked on their LinkedIn page")
     for e in sorted(emails)[:2]:
@@ -265,6 +273,8 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
         email = (user.get("email") or "").casefold()
         if mine & urls or (slug and slug in slugs):
             confirmed.append((user, "links-back", user["html_url"]))
+        elif searched and key == searched.casefold() and key in on_linkedin:
+            confirmed.append((user, "self-linked", c.linkedin_url))
         elif EMAIL_CLUE in origin or (email and email in emails):
             confirmed.append((user, "same-email", user["html_url"]))
         elif not (slug and slugs - {slug}) and user.get("public_repos", 0) > 0 and (clues := _clues(user, c, req) + origin):
@@ -274,7 +284,7 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
             ))
     if confirmed:
         return _pick(confirmed), []
-    possible.sort(key=lambda g: (-len(g.clues), -g.public_repos))
+    possible.sort(key=lambda g: (SEARCHED_CLUE not in g.clues, -len(g.clues), -g.public_repos))
     return None, possible[:3]
 
 
@@ -298,6 +308,7 @@ class _Build:
     def __init__(self, p: Profile, c: Candidate, req: LookupRequest, s: Sources, on_step: Callable[[Step], None],
                  linkedin_pdf: bytes | None = None, from_document: bool = False, confirmed: dict | None = None):
         self.p, self.c, self.req, self.s, self.on_step = p, c, req, s, on_step
+        self.searched: str | None = None
         self.linkedin_pdf, self.from_document, self.confirmed = linkedin_pdf, from_document, confirmed
         self.st = _State()
         self.li_source = c.linkedin_url or "uploaded PDF"
@@ -319,7 +330,7 @@ class _Build:
             for url in dict.fromkeys(filter(None, map(_portfolio_url, (req.portfolio_url, c.portfolio_url, st.website)))):
                 if text := self.page(url):
                     trusted.append((text, url))
-            found, p.possible_github = _find_github(c.model_copy(update={"name": p.name}), req, trusted, s)
+            found, p.possible_github = _find_github(c.model_copy(update={"name": p.name}), req, trusted, s, self.searched)
             if not found:
                 raise Skip(NO_GITHUB + ("" if self.linkedin_pdf else PDF_HINT))
             user, how, source, also = found
@@ -459,11 +470,14 @@ def build_profile(
     c: Candidate, req: LookupRequest, linkedin_pdf: bytes | None, s: Sources, on_step: Callable[[Step], None],
     from_document: bool = False,
 ) -> Profile:
+    typed_github = req.github_url
     req = _own_links(req, c)
-    p = Profile(name=c.name, linkedin_url=c.linkedin_url, photo_url=c.photo_url, email_provided=req.email)
-    if c.linkedin_via:
-        p.notes.append(f"LinkedIn confirmed: {c.linkedin_via}")
+    via = ("From the uploaded PDF" if from_document else c.linkedin_via or ("From your link" if c.from_link and req.linkedin_url else None)
+           or ("Found by search" if c.linkedin_url else None))
+    p = Profile(name=c.name, linkedin_url=c.linkedin_url, linkedin_via=via, photo_url=c.photo_url, email_provided=req.email)
     b = _Build(p, c, req, s, on_step, linkedin_pdf, from_document)
+    if typed_github and not req.github_url:
+        b.searched = username_from_url(typed_github)
     for key, fn in ((("linkedin", b.linkedin), ("github", b.github)) if from_document else (("github", b.github), ("linkedin", b.linkedin))):
         b.run(key, fn)
     b.run("portfolio", b.portfolio)
