@@ -719,3 +719,18 @@ def test_profile_says_where_the_linkedin_came_from():
     assert run(NOGH, REQ, sources(github=gh))[0].linkedin_via == "Found by search"
     linked = NOGH.model_copy(update={"from_link": True})
     assert run(linked, REQ.model_copy(update={"linkedin_url": "https://linkedin.com/in/ada"}), sources(github=gh))[0].linkedin_via == "From your link"
+
+
+def test_picked_github_card_uses_that_github():
+    card = Candidate(id="c3", name="Sanjeev Krishna S", github_url="https://github.com/Sanjeev-Krishna-S", why="GitHub user")
+    gh = FakeGitHub(users={"Sanjeev-Krishna-S": gh_user("Sanjeev-Krishna-S", public_repos=4)}, social={}, found=[])
+    p, _ = run(card, LookupRequest(name="Sanjeev krishna", company="VIT"), sources(github=gh))
+    assert (p.github.username, p.github.confirmed_by) == ("Sanjeev-Krishna-S", "picked")
+    assert p.possible_github == [] and not any(n.startswith("No GitHub") for n in p.notes)
+
+
+def test_github_guessed_onto_a_linkedin_card_stays_a_guess():
+    card = NOGH.model_copy(update={"github_url": "https://github.com/adax"})
+    gh = FakeGitHub(users={"adax": gh_user("adax", name="Ada Lovelace", public_repos=4)}, social={}, found=[])
+    p, _ = run(card, REQ, sources(github=gh))
+    assert p.github is None and [g.username for g in p.possible_github] == ["adax"]

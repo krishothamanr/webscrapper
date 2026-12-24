@@ -210,6 +210,8 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
     gh = s.github
     if req.github_url and (login := username_from_url(req.github_url)) and (user := gh.user(login)):
         return (user, "you-provided", req.github_url, []), []
+    if c.github_url and not (c.linkedin_url or c.portfolio_url) and (login := username_from_url(c.github_url)) and (user := gh.user(login)):
+        return (user, "picked", user["html_url"], []), []
     mine = {normalize_url(u) for u in (req.portfolio_url, c.portfolio_url, req.linkedin_url, c.linkedin_url) if u}
     slug = linkedin_slug(req.linkedin_url or c.linkedin_url)
 

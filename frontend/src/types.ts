@@ -53,7 +53,7 @@ export type GitHubStats = {
   followers: number
   total_stars: number
   top_languages: string[]
-  confirmed_by: 'you-provided' | 'self-linked' | 'links-back' | 'same-email' | 'verified'
+  confirmed_by: 'you-provided' | 'picked' | 'self-linked' | 'links-back' | 'same-email' | 'verified'
   source_url: string
   also: string[]
 }

@@ -141,7 +141,7 @@ class GitHubStats(BaseModel):
     followers: int
     total_stars: int
     top_languages: list[str]
-    confirmed_by: Literal["you-provided", "self-linked", "links-back", "same-email", "verified"] = "self-linked"
+    confirmed_by: Literal["you-provided", "picked", "self-linked", "links-back", "same-email", "verified"] = "self-linked"
     source_url: str = ""
     also: list[str] = []
 

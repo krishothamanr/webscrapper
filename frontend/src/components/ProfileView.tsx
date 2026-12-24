@@ -52,6 +52,7 @@ function groupBySource(items: Sourced[]) {
 
 const PROOF: Record<string, string> = {
   'you-provided': 'You gave this',
+  picked: 'You picked this account',
   'self-linked': 'Linked by them',
   'links-back': 'Links back to them',
   'same-email': 'Same email',

@@ -31,6 +31,7 @@ const s = StyleSheet.create({
 
 const PROOF: Record<string, string> = {
   'you-provided': 'You gave this',
+  picked: 'You picked this account',
   verified: 'Verified',
   'self-linked': 'Linked by them',
   'links-back': 'Links back to them',
