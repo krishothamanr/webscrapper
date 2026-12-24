@@ -391,10 +391,10 @@ def test_name_matches_are_ranked_by_clues():
     assert [g.username for g in p.possible_github] == ["ada2", "nope"]
 
 
-def test_possible_box_keeps_three_and_hides_empty_accounts():
-    found = [gh_user(f"ada{i}", name="Ada Lovelace") for i in range(5)] + [gh_user("empty", name="Ada Lovelace", public_repos=0)]
+def test_possible_box_keeps_five_and_hides_empty_accounts():
+    found = [gh_user(f"ada{i}", name="Ada Lovelace") for i in range(7)] + [gh_user("empty", name="Ada Lovelace", public_repos=0)]
     p, _ = run(NOGH, REQ, sources(github=FakeGitHub(found=found, users={}, social={})))
-    assert len(p.possible_github) == 3 and "empty" not in {g.username for g in p.possible_github}
+    assert len(p.possible_github) == 5 and "empty" not in {g.username for g in p.possible_github}
 
 
 def test_account_linking_back_to_portfolio_counts_without_name():
@@ -734,3 +734,10 @@ def test_github_guessed_onto_a_linkedin_card_stays_a_guess():
     gh = FakeGitHub(users={"adax": gh_user("adax", name="Ada Lovelace", public_repos=4)}, social={}, found=[])
     p, _ = run(card, REQ, sources(github=gh))
     assert p.github is None and [g.username for g in p.possible_github] == ["adax"]
+
+
+def test_possible_github_shows_up_to_five():
+    users = {f"ada{i}": gh_user(f"ada{i}", name="Ada Lovelace", public_repos=i + 1) for i in range(7)}
+    gh = FakeGitHub(users=users, social={}, found=list(users.values()))
+    p, _ = run(NOGH, REQ, sources(github=gh))
+    assert len(p.possible_github) == 5

@@ -284,7 +284,7 @@ def _find_github(c: Candidate, req: LookupRequest, trusted: list[tuple[str, str]
     if confirmed:
         return _pick(confirmed), []
     possible.sort(key=lambda g: (SEARCHED_CLUE not in g.clues, -len(g.clues), -g.public_repos))
-    return None, possible[:3]
+    return None, possible[:5]
 
 
 def _collect_sources(value) -> set[str]:
