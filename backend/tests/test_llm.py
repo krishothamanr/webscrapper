@@ -322,3 +322,16 @@ def test_bare_username_becomes_a_github_link_without_the_llm():
 def test_plain_word_is_still_a_name():
     req = LLM(FakeClient(parsed(name="Sridevi")), "m").parse_query("sridevi")
     assert req.name == "Sridevi" and req.github_url is None
+
+
+def test_summary_never_sees_or_cites_unverified_accounts():
+    from app.models import PossibleGitHub, PossibleLinkedIn
+    guess = "https://github.com/SanjeevKrishna2470"
+    p = Profile(name="Sanjeev Krishna", linkedin_url="https://linkedin.com/in/sk",
+                possible_github=[PossibleGitHub(username="SanjeevKrishna2470", url=guess, public_repos=26, clues=["name"])],
+                possible_linkedin=[PossibleLinkedIn(url="https://linkedin.com/in/other", name="Sanjeev K", clues=["name"])])
+    client = FakeClient(reply([point("GitHub activity", guess)], []))
+    _, a = LLM(client, "m").write_summary(p)
+    sent = client.calls[0]["messages"][-1]["content"]
+    assert "SanjeevKrishna2470" not in sent and "linkedin.com/in/other" not in sent
+    assert a.strengths == []

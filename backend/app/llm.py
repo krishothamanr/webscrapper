@@ -271,7 +271,7 @@ class LLM:
         return self._ask(PortfolioFacts, RULES + " The text is the person's own portfolio website.", text[:MAX_TEXT])
 
     def write_summary(self, profile: Profile) -> tuple[str, Analysis]:
-        facts = profile.model_dump(exclude={"sources", "notes", "summary", "analysis"})
+        facts = profile.model_dump(exclude={"sources", "notes", "summary", "analysis", "possible_github", "possible_linkedin", "hidden_github"})
         r = self._ask(SummaryReply, SUMMARY_RULES, json.dumps(facts))
         known = profile_sources(facts)
         a = r.analysis
